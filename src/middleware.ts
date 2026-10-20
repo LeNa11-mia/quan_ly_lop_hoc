@@ -27,41 +27,32 @@ export async function middleware(request: NextRequest) {
     }
   )
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  const { data: { user } } = await supabase.auth.getUser()
+  const pathname = request.nextUrl.pathname
 
-  const { pathname } = request.nextUrl
-
-  // 1. Chưa đăng nhập mà cố truy cập /gs/* hoặc /hs/* -> Chuyển về /dang-nhap
+  // Bắt buộc đăng nhập nếu vào trang /gs hoặc /hs
   if (!user && (pathname.startsWith('/gs') || pathname.startsWith('/hs'))) {
-    const url = request.nextUrl.clone()
-    url.pathname = '/dang-nhap'
-    return NextResponse.redirect(url)
+    return NextResponse.redirect(new URL('/dang-nhap', request.url))
   }
 
-  // 2. Đã đăng nhập -> Kiểm tra role từ bảng profiles
-  if (user && (pathname.startsWith('/gs') || pathname.startsWith('/hs'))) {
+  if (user) {
+    // Lấy role từ bảng profiles
     const { data: profile } = await supabase
       .from('profiles')
       .select('role')
       .eq('id', user.id)
       .single()
 
-    const role = profile?.role || 'student'
+    const role = profile?.role || user.user_metadata?.role
 
-    // Học sinh gõ /gs/* -> Chuyển về trang học sinh
-    if (role === 'student' && pathname.startsWith('/gs')) {
-      const url = request.nextUrl.clone()
-      url.pathname = '/hs/trang-chu'
-      return NextResponse.redirect(url)
+    // Nếu vào trang Gia sư (/gs) mà không phải 'tutor' hoặc 'admin' -> Chuyển về trang Học sinh
+    if (pathname.startsWith('/gs') && role !== 'tutor' && role !== 'admin') {
+      return NextResponse.redirect(new URL('/hs/trang-chu', request.url))
     }
 
-    // Gia sư gõ /hs/* -> Chuyển về trang gia sư
-    if (role === 'admin' && pathname.startsWith('/hs')) {
-      const url = request.nextUrl.clone()
-      url.pathname = '/gs/dashboard'
-      return NextResponse.redirect(url)
+    // Nếu vào trang Học sinh (/hs) mà là 'tutor' hoặc 'admin' -> Chuyển sang Gia sư
+    if (pathname.startsWith('/hs') && (role === 'tutor' || role === 'admin')) {
+      return NextResponse.redirect(new URL('/gs/dashboard', request.url))
     }
   }
 
@@ -69,7 +60,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
-  ],
+  matcher: ['/gs/:path*', '/hs/:path*'],
 }
