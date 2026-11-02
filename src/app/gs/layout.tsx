@@ -1,4 +1,5 @@
-import TutorSidebar from '@/components/layout/tutor-sidebar'
+import { Suspense } from 'react'
+import TutorSidebar from '@/components/TutorSidebar'
 
 export default function TutorLayout({
   children,
@@ -6,9 +7,11 @@ export default function TutorLayout({
   children: React.ReactNode
 }) {
   return (
-    <div className="flex min-h-screen bg-slate-50">
-      <TutorSidebar />
-      <main className="flex-1 p-6 overflow-y-auto">{children}</main>
+    <div className="min-h-screen flex bg-slate-50">
+      <Suspense fallback={<div className="w-64 bg-white border-r min-h-screen" />}>
+        <TutorSidebar />
+      </Suspense>
+      <main className="flex-1 p-6">{children}</main>
     </div>
   )
 }

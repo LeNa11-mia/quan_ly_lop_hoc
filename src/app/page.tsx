@@ -1,23 +1,22 @@
-import { createClient } from '@/lib/supabase/server'
-import { redirect } from 'next/navigation'
+'use client'
 
-export default async function HomePage() {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+import { useEffect } from 'react'
+import { useRouter } from 'next/navigation'
 
-  if (!user) {
-    redirect('/dang-nhap')
-  }
+export default function HomePage() {
+  const router = useRouter()
 
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role')
-    .eq('id', user.id)
-    .single()
+  useEffect(() => {
+    // Tự động chuyển hướng về trang đăng nhập khi truy cập đường dẫn /
+    router.replace('/dang-nhap')
+  }, [router])
 
-  if (profile?.role === 'admin') {
-    redirect('/gs/dashboard')
-  } else {
-    redirect('/hs/trang-chu')
-  }
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-slate-50">
+      <div className="text-center space-y-2">
+        <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto" />
+        <p className="text-slate-500 text-sm">Đang chuyển hướng đến trang đăng nhập...</p>
+      </div>
+    </div>
+  )
 }

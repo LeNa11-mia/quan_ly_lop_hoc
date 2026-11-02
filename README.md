@@ -20,6 +20,14 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## Bài giảng theo lớp
+
+Để bật quản lý tài liệu, trạng thái mở khóa và hình thức học, hãy chạy migration
+[`20261031000000_class_lessons_and_unlock.sql`](./supabase/migrations/20261031000000_class_lessons_and_unlock.sql)
+trên Supabase SQL Editor trước khi sử dụng ứng dụng. Migration tạo bucket riêng tư
+`class-lessons`, giới hạn mỗi tệp 25 MB và áp dụng chính sách để chỉ gia sư sở hữu
+lớp hoặc học sinh đã tham gia lớp đang mở khóa mới truy cập được tài liệu.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

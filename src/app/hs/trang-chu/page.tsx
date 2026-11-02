@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 
 interface ClassItem {
@@ -9,6 +10,8 @@ interface ClassItem {
   grade: string
   fee_per_session: number
   meet_link: string | null
+  delivery_mode: 'online' | 'offline'
+  lessons_unlocked: boolean
   invite_code: string
 }
 
@@ -19,36 +22,44 @@ export default function StudentHomePage() {
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
   const [joinedClasses, setJoinedClasses] = useState<ClassItem[]>([])
   const [fetching, setFetching] = useState(true)
+  const [classFetchError, setClassFetchError] = useState<string | null>(null)
 
   // Tải danh sách các lớp học sinh đã tham gia
   const fetchMyClasses = async () => {
     try {
       setFetching(true)
+      setClassFetchError(null)
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) return
 
-      const { data, error } = await supabase
+      const { data: memberships, error: membershipError } = await supabase
         .from('class_students')
-        .select(`
-          classes (
-            id,
-            name,
-            grade,
-            fee_per_session,
-            meet_link,
-            invite_code
-          )
-        `)
+        .select('class_id')
         .eq('student_id', user.id)
 
-      if (error) throw error
+      if (membershipError) throw membershipError
 
-      if (data) {
-        const classList = data.map((item: any) => item.classes).filter(Boolean)
-        setJoinedClasses(classList)
+      const classIds = (memberships ?? []).map((membership: { class_id: string }) => membership.class_id)
+      if (classIds.length === 0) {
+        setJoinedClasses([])
+        return
       }
-    } catch (err: any) {
-      console.error('Lỗi lấy danh sách lớp:', err.message)
+
+      const { data: classes, error: classesError } = await supabase
+        .from('classes')
+        .select('id, name, grade, fee_per_session, meet_link, delivery_mode, lessons_unlocked, invite_code')
+        .in('id', classIds)
+
+      if (classesError) throw classesError
+      setJoinedClasses(classes ?? [])
+    } catch (err) {
+      const errorMessage =
+        err instanceof Error
+          ? err.message
+          : typeof err === 'object' && err !== null && 'message' in err
+            ? String(err.message)
+            : String(err)
+      setClassFetchError(`Không thể tải danh sách lớp học: ${errorMessage}`)
     } finally {
       setFetching(false)
     }
@@ -73,7 +84,7 @@ export default function StudentHomePage() {
       // 1. Kiểm tra mã mời có tồn tại không
       const { data: classData, error: classError } = await supabase
         .from('classes')
-        .select('id, name')
+        .select('id, name, grade, fee_per_session, meet_link, delivery_mode, lessons_unlocked, invite_code')
         .eq('invite_code', inviteCode.trim().toUpperCase())
         .single()
 
@@ -91,7 +102,15 @@ export default function StudentHomePage() {
 
       if (joinError) {
         if (joinError.code === '23505') {
-          throw new Error('Bạn đã tham gia lớp học này rồi')
+          setClassFetchError(null)
+          setJoinedClasses((current) =>
+            current.some((joinedClass) => joinedClass.id === classData.id)
+              ? current
+              : [classData, ...current]
+          )
+          setInviteCode('')
+          setMessage({ type: 'success', text: `Lớp "${classData.name}" đã có trong danh sách của bạn.` })
+          return
         }
         throw joinError
       }
@@ -154,6 +173,17 @@ export default function StudentHomePage() {
 
         {fetching ? (
           <p className="text-sm text-slate-500">Đang tải danh sách lớp...</p>
+        ) : classFetchError ? (
+          <div role="alert" className="space-y-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+            <p>{classFetchError}</p>
+            <button
+              type="button"
+              onClick={fetchMyClasses}
+              className="font-medium underline underline-offset-2"
+            >
+              Thử tải lại
+            </button>
+          </div>
         ) : joinedClasses.length === 0 ? (
           <div className="text-center py-8 bg-slate-50 rounded-xl border border-dashed border-slate-300">
             <p className="text-slate-500 text-sm">Bạn chưa tham gia lớp học nào.</p>
@@ -174,7 +204,8 @@ export default function StudentHomePage() {
 
                 <div className="text-sm text-slate-600 space-y-1">
                   <p>💰 Học phí: {Number(cls.fee_per_session).toLocaleString('vi-VN')} đ/buổi</p>
-                  {cls.meet_link && (
+                  <p>Hình thức: {cls.delivery_mode === 'offline' ? 'Offline' : 'Online'}</p>
+                  {cls.delivery_mode === 'online' && cls.meet_link && (
                     <p className="truncate">
                       🔗 Meet:{' '}
                       <a
@@ -188,6 +219,13 @@ export default function StudentHomePage() {
                     </p>
                   )}
                 </div>
+                <Link
+                  href={`/hs/lop/${cls.id}`}
+                  className="inline-flex items-center gap-1 text-sm font-medium text-blue-600 hover:text-blue-700"
+                >
+                  {cls.lessons_unlocked ? 'Xem bài giảng và buổi học' : 'Xem lớp học'}
+                  <span aria-hidden="true">→</span>
+                </Link>
               </div>
             ))}
           </div>
