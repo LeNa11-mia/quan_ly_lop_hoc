@@ -211,70 +211,158 @@ export default function CreateClassPage() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5">
-      <header className="flex items-start gap-3">
-        <Link href="/gs/lop" aria-label="Quay lại danh sách lớp" className="mt-1 rounded-md p-1 text-slate-500 hover:bg-slate-100">
-          <ArrowLeft className="h-5 w-5" />
-        </Link>
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Tạo lớp mới</h1>
-          <p className="mt-1 text-sm text-slate-500">Điền thông tin cơ bản và lịch học. Có thể chỉnh sửa sau.</p>
+    <div className="mx-auto max-w-6xl space-y-5 px-2 pb-12 pt-2 sm:px-4">
+      <header className="relative overflow-hidden rounded-3xl border border-emerald-200/80 bg-gradient-to-r from-emerald-50/80 via-white/95 to-teal-50/70 p-5 shadow-sm backdrop-blur-md">
+        <svg
+          viewBox="0 0 64 56"
+          fill="none"
+          aria-hidden="true"
+          className="pointer-events-none absolute right-3 top-1 h-12 w-14 select-none opacity-80"
+        >
+          <path d="M40 48C44 36 46 28 46 20" stroke="#86efac" strokeWidth="1.6" strokeLinecap="round" />
+          <ellipse cx="36" cy="36" rx="5" ry="2.2" transform="rotate(-28 36 36)" fill="#bbf7d0" />
+          <ellipse cx="52" cy="33" rx="4.5" ry="2" transform="rotate(24 52 33)" fill="#a7f3d0" />
+          <circle cx="46" cy="14" r="4.5" fill="#fbcfe8" />
+          <circle cx="40" cy="18" r="4.2" fill="#f9a8d4" />
+          <circle cx="52" cy="18" r="4.2" fill="#f9a8d4" />
+          <circle cx="42" cy="24" r="4.2" fill="#fbcfe8" />
+          <circle cx="50" cy="24" r="4.2" fill="#fbcfe8" />
+          <circle cx="46" cy="19" r="3" fill="#fde047" />
+        </svg>
+        <div className="relative z-10 flex items-center gap-3.5">
+          <Link
+            href="/gs/lop"
+            aria-label="Quay lại danh sách lớp"
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-emerald-200/80 bg-white text-slate-600 shadow-xs transition hover:bg-emerald-50"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </Link>
+          <div>
+            <h1 className="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">
+              Tạo lớp mới
+            </h1>
+            <p className="mt-0.5 text-xs font-medium text-slate-500 sm:text-sm">
+              Điền thông tin cơ bản và lịch học. Có thể chỉnh sửa sau.
+            </p>
+          </div>
         </div>
       </header>
 
-      {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
+      {error && (
+        <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          {error}
+        </div>
+      )}
       {createdClassId && (
-        <Link href={`/gs/lop/${createdClassId}`} className="inline-flex items-center gap-2 rounded-lg bg-blue-50 px-4 py-3 text-sm font-semibold text-blue-800">
+        <Link
+          href={`/gs/lop/${createdClassId}`}
+          className="inline-flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-800"
+        >
           Lớp đã được tạo. Mở trang lớp để tiếp tục <ArrowLeft className="h-4 w-4 rotate-180" />
         </Link>
       )}
 
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(270px,0.8fr)]">
-        <form onSubmit={handleSubmit} className="space-y-5 rounded-xl border bg-white p-4 shadow-sm sm:p-6">
+        <form
+          onSubmit={handleSubmit}
+          className="space-y-5 rounded-3xl border border-emerald-200/80 bg-white/90 p-5 shadow-sm backdrop-blur-md sm:p-6"
+        >
           <div className="space-y-4">
-            <label className="block space-y-1.5 text-xs font-semibold text-slate-600">
+            <label className="block space-y-1.5 text-xs font-bold text-slate-600">
               Tên lớp
-              <input required maxLength={100} value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} placeholder="Ví dụ: Toán 7A" className="w-full rounded-lg border px-3 py-2.5 text-sm font-normal text-slate-800 outline-none focus:ring-2 focus:ring-blue-500" />
+              <input
+                required
+                maxLength={100}
+                value={form.name}
+                onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}
+                placeholder="Ví dụ: Toán 7A"
+                className="w-full rounded-full border border-emerald-200/90 bg-white px-4 py-2.5 text-sm font-normal text-slate-800 outline-none focus:border-emerald-500"
+              />
             </label>
 
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="space-y-1.5 text-xs font-semibold text-slate-600">
+              <label className="space-y-1.5 text-xs font-bold text-slate-600">
                 Khối
-                <select value={form.grade} onChange={(event) => setForm((current) => ({ ...current, grade: event.target.value }))} className="w-full rounded-lg border bg-white px-3 py-2.5 text-sm font-normal text-slate-800">
-                  {Array.from({ length: 12 }, (_, index) => String(index + 1)).map((grade) => <option key={grade} value={grade}>Lớp {grade}</option>)}
+                <select
+                  value={form.grade}
+                  onChange={(event) => setForm((current) => ({ ...current, grade: event.target.value }))}
+                  className="w-full rounded-full border border-emerald-200/90 bg-white px-4 py-2.5 text-sm font-normal text-slate-800 outline-none focus:border-emerald-500"
+                >
+                  {Array.from({ length: 12 }, (_, index) => String(index + 1)).map((grade) => (
+                    <option key={grade} value={grade}>
+                      Lớp {grade}
+                    </option>
+                  ))}
                 </select>
               </label>
-              <label className="space-y-1.5 text-xs font-semibold text-slate-600">
+              <label className="space-y-1.5 text-xs font-bold text-slate-600">
                 Giáo trình mẫu (không bắt buộc)
-                <select value={form.curriculumId} onChange={(event) => setForm((current) => ({ ...current, curriculumId: event.target.value }))} disabled={loadingCurricula} className="w-full rounded-lg border bg-white px-3 py-2.5 text-sm font-normal text-slate-800 disabled:bg-slate-50">
+                <select
+                  value={form.curriculumId}
+                  onChange={(event) => setForm((current) => ({ ...current, curriculumId: event.target.value }))}
+                  disabled={loadingCurricula}
+                  className="w-full rounded-full border border-emerald-200/90 bg-white px-4 py-2.5 text-sm font-normal text-slate-800 outline-none focus:border-emerald-500 disabled:bg-slate-50"
+                >
                   <option value="">{loadingCurricula ? 'Đang tải giáo trình...' : 'Không áp dụng giáo trình'}</option>
-                  {curricula.map((curriculum) => <option key={curriculum.id} value={curriculum.id}>{curriculum.title}{curriculum.grade_level ? ` · Khối ${curriculum.grade_level}` : ''}</option>)}
+                  {curricula.map((curriculum) => (
+                    <option key={curriculum.id} value={curriculum.id}>
+                      {curriculum.title}
+                      {curriculum.grade_level ? ` · Khối ${curriculum.grade_level}` : ''}
+                    </option>
+                  ))}
                 </select>
               </label>
             </div>
           </div>
 
           <section className="space-y-3">
-            <h2 className="text-sm font-bold text-slate-800">Hình thức dạy</h2>
-            <div className="grid grid-cols-2 rounded-lg bg-slate-100 p-1">
+            <h2 className="text-sm font-extrabold text-slate-800">Hình thức dạy</h2>
+            <div className="grid grid-cols-2 gap-1.5 rounded-full border border-emerald-100 bg-emerald-50/60 p-1.5">
               {(['online', 'offline'] as const).map((mode) => (
-                <button key={mode} type="button" onClick={() => setForm((current) => ({ ...current, deliveryMode: mode }))} aria-pressed={form.deliveryMode === mode} className={`rounded-md px-3 py-2 text-sm font-semibold transition ${form.deliveryMode === mode ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setForm((current) => ({ ...current, deliveryMode: mode }))}
+                  aria-pressed={form.deliveryMode === mode}
+                  className={`rounded-full px-3 py-2 text-sm font-bold transition ${
+                    form.deliveryMode === mode
+                      ? 'bg-emerald-700 text-white shadow-xs'
+                      : 'text-slate-600 hover:bg-white/70 hover:text-slate-900'
+                  }`}
+                >
                   {mode === 'online' ? 'Online' : 'Offline'}
                 </button>
               ))}
             </div>
             {(form.deliveryMode === 'online' || form.showOfflineMeet) && (
-              <label className="block space-y-1.5 text-xs font-semibold text-slate-600">
+              <label className="block space-y-1.5 text-xs font-bold text-slate-600">
                 Link Google Meet {form.deliveryMode === 'offline' && <span className="font-normal">(tùy chọn)</span>}
                 <div className="relative">
-                  <Video className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                  <input type="url" value={form.meetLink} onChange={(event) => setForm((current) => ({ ...current, meetLink: event.target.value }))} placeholder="https://meet.google.com/... (có thể thêm sau)" className="w-full rounded-lg border py-2.5 pl-9 pr-3 text-sm font-normal text-slate-800 outline-none focus:ring-2 focus:ring-blue-500" />
+                  <Video className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-emerald-600" />
+                  <input
+                    type="url"
+                    value={form.meetLink}
+                    onChange={(event) => setForm((current) => ({ ...current, meetLink: event.target.value }))}
+                    placeholder="https://meet.google.com/... (có thể thêm sau)"
+                    className="w-full rounded-full border border-emerald-200/90 bg-white py-2.5 pl-10 pr-4 text-sm font-normal text-slate-800 outline-none focus:border-emerald-500"
+                  />
                 </div>
               </label>
             )}
             {form.deliveryMode === 'offline' && (
               <label className="flex cursor-pointer items-start gap-2 text-xs text-slate-600">
-                <input type="checkbox" checked={form.showOfflineMeet} onChange={(event) => setForm((current) => ({ ...current, showOfflineMeet: event.target.checked, meetLink: event.target.checked ? current.meetLink : '' }))} className="mt-0.5 accent-blue-600" />
+                <input
+                  type="checkbox"
+                  checked={form.showOfflineMeet}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      showOfflineMeet: event.target.checked,
+                      meetLink: event.target.checked ? current.meetLink : '',
+                    }))
+                  }
+                  className="mt-0.5 accent-emerald-600"
+                />
                 Hiện link Meet cho học sinh khi lớp học offline
               </label>
             )}
@@ -282,65 +370,128 @@ export default function CreateClassPage() {
 
           <section className="space-y-3">
             <div>
-              <h2 className="text-sm font-bold text-slate-800">Lịch học hằng tuần</h2>
-              <p className="mt-1 text-xs text-slate-500">Chọn ngày học và giờ bắt đầu. Lịch thường tạo tối đa 26 buổi; nếu áp dụng giáo trình, số buổi theo giáo trình.</p>
+              <h2 className="text-sm font-extrabold text-slate-800">Lịch học hằng tuần</h2>
+              <p className="mt-1 text-xs text-slate-500">
+                Chọn ngày học và giờ bắt đầu. Lịch thường tạo tối đa 26 buổi; nếu áp dụng giáo trình, số buổi theo giáo trình.
+              </p>
             </div>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {weekDays.map((day) => (
-                <button key={day.value} type="button" onClick={() => toggleWeekday(day.value)} aria-pressed={form.weekdays.includes(day.value)} className={`rounded-lg border px-2 py-2 text-xs font-medium transition ${form.weekdays.includes(day.value) ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
+                <button
+                  key={day.value}
+                  type="button"
+                  onClick={() => toggleWeekday(day.value)}
+                  aria-pressed={form.weekdays.includes(day.value)}
+                  className={`rounded-full border px-3 py-2 text-xs font-bold transition ${
+                    form.weekdays.includes(day.value)
+                      ? 'border-emerald-500 bg-emerald-50 text-emerald-800 shadow-xs'
+                      : 'border-emerald-100 bg-white text-slate-600 hover:bg-emerald-50/50'
+                  }`}
+                >
                   {day.label}
                 </button>
               ))}
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="space-y-1.5 text-xs font-semibold text-slate-600">
+              <label className="space-y-1.5 text-xs font-bold text-slate-600">
                 Giờ học
-                <input type="time" required value={form.startTime} onChange={(event) => setForm((current) => ({ ...current, startTime: event.target.value }))} className="w-full rounded-lg border px-3 py-2.5 text-sm font-normal text-slate-800" />
+                <input
+                  type="time"
+                  required
+                  value={form.startTime}
+                  onChange={(event) => setForm((current) => ({ ...current, startTime: event.target.value }))}
+                  className="w-full rounded-full border border-emerald-200/90 bg-white px-4 py-2.5 text-sm font-normal text-slate-800 outline-none focus:border-emerald-500"
+                />
               </label>
-              <label className="space-y-1.5 text-xs font-semibold text-slate-600">
+              <label className="space-y-1.5 text-xs font-bold text-slate-600">
                 Ngày bắt đầu
-                <input type="date" required value={form.startDate} onChange={(event) => setForm((current) => ({ ...current, startDate: event.target.value }))} className="w-full rounded-lg border px-3 py-2.5 text-sm font-normal text-slate-800" />
+                <input
+                  type="date"
+                  required
+                  value={form.startDate}
+                  onChange={(event) => setForm((current) => ({ ...current, startDate: event.target.value }))}
+                  className="w-full rounded-full border border-emerald-200/90 bg-white px-4 py-2.5 text-sm font-normal text-slate-800 outline-none focus:border-emerald-500"
+                />
               </label>
             </div>
           </section>
 
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="space-y-1.5 text-xs font-semibold text-slate-600">
+            <label className="space-y-1.5 text-xs font-bold text-slate-600">
               Học phí mỗi buổi (đ)
-              <input type="number" required min="0" step="1000" value={form.feePerSession} onChange={(event) => setForm((current) => ({ ...current, feePerSession: event.target.value }))} className="w-full rounded-lg border px-3 py-2.5 text-sm font-normal text-slate-800" />
+              <input
+                type="number"
+                required
+                min="0"
+                step="1000"
+                value={form.feePerSession}
+                onChange={(event) => setForm((current) => ({ ...current, feePerSession: event.target.value }))}
+                className="w-full rounded-full border border-emerald-200/90 bg-white px-4 py-2.5 text-sm font-normal text-slate-800 outline-none focus:border-emerald-500"
+              />
             </label>
-            <div className="flex items-center gap-2 rounded-lg border bg-slate-50 px-3 py-2.5 text-xs text-slate-600">
-              <Info className="h-4 w-4 shrink-0 text-blue-600" />
+            <div className="flex items-center gap-2.5 rounded-2xl border border-sky-200/80 bg-sky-50/70 px-4 py-3 text-xs font-medium text-sky-900">
+              <Info className="h-4 w-4 shrink-0 text-sky-600" />
               Học phí được tính theo số buổi học sinh có mặt.
             </div>
           </div>
 
-          <div className="flex flex-col-reverse gap-2 border-t pt-4 sm:flex-row">
-            <Link href="/gs/lop" className="rounded-lg border px-5 py-2.5 text-center text-sm font-semibold text-slate-700 hover:bg-slate-50">Hủy</Link>
-            <button type="submit" disabled={loading || Boolean(createdClassId) || !form.startDate || !form.weekdays.length} className="flex-1 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50">
+          <div className="flex flex-col-reverse gap-2.5 border-t border-emerald-100 pt-4 sm:flex-row">
+            <Link
+              href="/gs/lop"
+              className="rounded-full border border-emerald-200 bg-white px-6 py-2.5 text-center text-sm font-bold text-slate-700 transition hover:bg-emerald-50"
+            >
+              Hủy
+            </Link>
+            <button
+              type="submit"
+              disabled={loading || Boolean(createdClassId) || !form.startDate || !form.weekdays.length}
+              className="flex-1 rounded-full bg-emerald-600 px-6 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-50"
+            >
               {loading ? 'Đang tạo lớp và lịch...' : 'Tạo lớp'}
             </button>
           </div>
         </form>
 
-        <aside className="space-y-3 lg:sticky lg:top-6">
-          <section className="space-y-4 rounded-xl border bg-white p-4 shadow-sm sm:p-5">
-            <h2 className="font-bold text-slate-800">Sau khi tạo lớp</h2>
-            <dl className="space-y-3 text-xs">
-              <div className="flex justify-between gap-3"><dt className="text-slate-500">Mã mời</dt><dd className="font-medium text-slate-400">Tự tạo sau khi lưu</dd></div>
-              <div className="flex justify-between gap-3"><dt className="text-slate-500">Buổi học dự kiến</dt><dd className="font-semibold text-slate-800">{selectedCurriculum ? `Theo giáo trình · ${selectedCurriculum.title}` : `${scheduleDates.length} buổi`}</dd></div>
-              <div className="flex justify-between gap-3"><dt className="text-slate-500">Danh sách buổi</dt><dd className="font-semibold text-slate-800">{selectedCurriculum ? 'Có bài giảng mẫu' : 'Tạo theo lịch tuần'}</dd></div>
-              <div className="flex justify-between gap-3"><dt className="text-slate-500">Meet</dt><dd className="font-semibold text-slate-800">{form.meetLink ? 'Đã thêm link' : 'Chưa thêm link'}</dd></div>
+        <aside className="space-y-4 lg:sticky lg:top-6">
+          <section className="space-y-4 rounded-3xl border border-violet-200/80 bg-gradient-to-br from-violet-50/75 via-white/95 to-indigo-50/60 p-5 shadow-sm backdrop-blur-md">
+            <h2 className="text-base font-extrabold text-slate-800">Sau khi tạo lớp</h2>
+            <dl className="divide-y divide-dashed divide-violet-100 text-xs">
+              <div className="flex justify-between gap-3 py-2.5">
+                <dt className="text-slate-500">Mã mời</dt>
+                <dd className="font-semibold text-slate-400">Tự tạo sau khi lưu</dd>
+              </div>
+              <div className="flex justify-between gap-3 py-2.5">
+                <dt className="text-slate-500">Buổi học dự kiến</dt>
+                <dd className="font-bold text-slate-800">
+                  {selectedCurriculum ? `Theo giáo trình · ${selectedCurriculum.title}` : `${scheduleDates.length} buổi`}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-3 py-2.5">
+                <dt className="text-slate-500">Danh sách buổi</dt>
+                <dd className="font-bold text-slate-800">
+                  {selectedCurriculum ? 'Có bài giảng mẫu' : 'Tạo theo lịch tuần'}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-3 py-2.5">
+                <dt className="text-slate-500">Meet</dt>
+                <dd className="font-bold text-slate-800">{form.meetLink ? 'Đã thêm link' : 'Chưa thêm link'}</dd>
+              </div>
             </dl>
           </section>
-          <div className="flex gap-2 rounded-xl border border-blue-200 bg-blue-50 p-4 text-xs text-blue-800">
-            <Info className="h-4 w-4 shrink-0" />
+          <div className="flex gap-2.5 rounded-3xl border border-sky-200/80 bg-gradient-to-br from-sky-50/85 via-white/95 to-blue-50/65 p-4 text-xs font-medium text-sky-900 shadow-sm">
+            <Info className="h-4 w-4 shrink-0 text-sky-600" />
             <p>Học sinh dùng mã mời để gửi yêu cầu vào lớp. Mã mời có thể sao chép trong trang chi tiết lớp.</p>
           </div>
           {scheduleDates.length > 0 && (
-            <div className="flex items-center gap-2 rounded-lg bg-slate-100 px-3 py-2 text-xs text-slate-600">
-              <CalendarDays className="h-4 w-4" />
-              {selectedCurriculum ? <><BookOpen className="h-4 w-4" /> Lịch giáo trình bắt đầu {scheduleDates[0]}</> : `Dự kiến ${scheduleDates.length} buổi, từ ${scheduleDates[0]} đến ${scheduleDates[scheduleDates.length - 1]}`}
+            <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-200/80 bg-emerald-50/75 px-4 py-3 text-xs font-medium text-emerald-900">
+              <CalendarDays className="h-4 w-4 shrink-0 text-emerald-600" />
+              {selectedCurriculum ? (
+                <>
+                  <BookOpen className="h-4 w-4 shrink-0 text-emerald-600" /> Lịch giáo trình bắt đầu {scheduleDates[0]}
+                </>
+              ) : (
+                `Dự kiến ${scheduleDates.length} buổi, từ ${scheduleDates[0]} đến ${scheduleDates[scheduleDates.length - 1]}`
+              )}
             </div>
           )}
         </aside>

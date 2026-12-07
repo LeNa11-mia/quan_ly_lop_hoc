@@ -1,4 +1,4 @@
-@import "tailwindcss";
+﻿@import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
@@ -448,7 +448,11 @@
 /* Student portal palette: jade, fresh mint, and quiet blossom accents. */
 .student-layout {
   color: #244d40;
-  background: radial-gradient(ellipse at 76% 12%, #e2f4fc 0, #edf9f4 46%, #f8fbf8 100%);
+    background:
+    radial-gradient(circle at 28% 8%, rgb(183 221 245 / 38%) 0%, transparent 45%),
+    radial-gradient(circle at 92% 45%, rgb(247 220 232 / 44%) 0%, transparent 45%),
+    radial-gradient(circle at 12% 88%, rgb(196 235 215 / 46%) 0%, transparent 48%),
+    linear-gradient(135deg, #f0f7f4 0%, #e8f4f8 48%, #faf5ff 100%);
 }
 .student-sidebar {
   border-color: #a8e6ce;
@@ -766,10 +770,11 @@
   isolation: isolate;
   font-family: var(--font-tutor-body), "Segoe UI", sans-serif;
   color: #14532d;
-  background:
-    radial-gradient(circle at 78% 16%, rgb(255 255 255 / 65%) 0 2px, transparent 3px 100px),
-    radial-gradient(circle at 18% 22%, rgb(255 255 255 / 52%) 0 3px, transparent 4px 120px),
-    linear-gradient(135deg, #e0f2fe 0%, #ecf9f6 48%, #f0fdf4 100%);
+    background:
+    radial-gradient(circle at 28% 8%, rgb(183 221 245 / 38%) 0%, transparent 45%),
+    radial-gradient(circle at 92% 45%, rgb(247 220 232 / 44%) 0%, transparent 45%),
+    radial-gradient(circle at 12% 88%, rgb(196 235 215 / 46%) 0%, transparent 48%),
+    linear-gradient(135deg, #f0f7f4 0%, #e8f4f8 48%, #faf5ff 100%);
 }
 .tutor-window-scene { position: fixed; z-index: 0; inset: 0; overflow: hidden; pointer-events: none; }
 .tutor-window-scene::before {
@@ -906,7 +911,11 @@
 /* Keep the student portal in the same fresh mint palette as the tutor dashboard. */
 .student-layout {
   color: #244d40;
-  background: radial-gradient(ellipse at 76% 12%, #e2f4fc 0, #edf9f4 46%, #f4fbf7 100%);
+    background:
+    radial-gradient(circle at 28% 8%, rgb(183 221 245 / 38%) 0%, transparent 45%),
+    radial-gradient(circle at 92% 45%, rgb(247 220 232 / 44%) 0%, transparent 45%),
+    radial-gradient(circle at 12% 88%, rgb(196 235 215 / 46%) 0%, transparent 48%),
+    linear-gradient(135deg, #f0f7f4 0%, #e8f4f8 48%, #faf5ff 100%);
 }
 .student-sidebar {
   border-color: #a8e6ce;

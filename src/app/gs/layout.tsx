@@ -23,7 +23,7 @@ export default function TutorLayout({
   children: React.ReactNode
 }) {
   return (
-    <div className={`${tutorBody.variable} ${tutorHead.variable} tutor-layout relative isolate flex min-h-screen flex-col bg-[#fbfcf9]`}>
+    <div className={`${tutorBody.variable} ${tutorHead.variable} tutor-layout relative isolate flex min-h-screen flex-col`}>
       <TutorCurtain />
       <TutorWindowScenery />
       <TutorPetals />
