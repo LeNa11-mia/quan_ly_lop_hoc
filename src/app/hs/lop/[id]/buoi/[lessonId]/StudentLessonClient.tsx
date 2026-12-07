@@ -1,0 +1,643 @@
+'use client'
+
+import Image from 'next/image'
+import Link from 'next/link'
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { createClient } from '@/lib/supabase/client'
+import { getHomeworkStoragePath } from '@/lib/homework-storage'
+import { isGoogleDriveUrl } from '@/lib/google-drive'
+
+interface GradeData {
+  score: number
+  feedback: string | null
+  graded_at: string
+}
+
+interface SubmissionData {
+  id: string
+  image_urls: string[]
+  submitted_at: string
+  is_late: boolean
+  status: string
+  homework_grades: GradeData[]
+}
+
+interface ClassDetails {
+  id: string
+  name: string
+  delivery_mode: 'online' | 'offline'
+  meet_link: string | null
+  lessons_unlocked: boolean
+}
+
+interface SessionDetails {
+  id: string
+  title: string
+  session_date: string
+  start_time: string | null
+  note: string | null
+  homework_title: string | null
+  homework_description: string | null
+  homework_deadline: string | null
+  end_time: string | null
+  is_unlocked: boolean
+  session_status: 'scheduled' | 'completed' | 'cancelled' | 'rescheduled'
+}
+
+interface ClassMaterial {
+  id: string
+  title: string
+  file_name: string | null
+  file_path: string | null
+  file_size: number | null
+  drive_url: string | null
+}
+
+interface LessonDetailsData {
+  classData: ClassDetails
+  session: SessionDetails
+  materials: ClassMaterial[]
+}
+
+interface SubmissionRow {
+  id: string
+  image_urls: string[] | null
+  submitted_at: string
+  is_late: boolean | null
+  status: string | null
+}
+
+interface GradeRow {
+  score: number
+  feedback: string | null
+  graded_at: string
+}
+
+function getErrorMessage(error: unknown) {
+  if (error instanceof Error) return error.message
+  if (typeof error === 'object' && error !== null && 'message' in error) {
+    return String(error.message)
+  }
+  return String(error)
+}
+
+function compressImage(file: File): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file)
+    const image = new window.Image()
+
+    image.onload = () => {
+      URL.revokeObjectURL(objectUrl)
+      const maxDimension = 1200
+      const scale = Math.min(1, maxDimension / Math.max(image.width, image.height))
+      const width = Math.round(image.width * scale)
+      const height = Math.round(image.height * scale)
+      const canvas = document.createElement('canvas')
+      canvas.width = width
+      canvas.height = height
+
+      const context = canvas.getContext('2d')
+      if (!context) {
+        reject(new Error('Không thể xử lý ảnh trên trình duyệt này.'))
+        return
+      }
+
+      context.drawImage(image, 0, 0, width, height)
+      canvas.toBlob(
+        (blob) => blob ? resolve(blob) : reject(new Error('Không thể nén ảnh.')),
+        'image/jpeg',
+        0.75
+      )
+    }
+
+    image.onerror = () => {
+      URL.revokeObjectURL(objectUrl)
+      reject(new Error(`Không thể đọc ảnh ${file.name}.`))
+    }
+    image.src = objectUrl
+  })
+}
+
+export default function StudentLessonClient({
+  classId,
+  lessonId,
+}: {
+  classId: string
+  lessonId: string
+}) {
+  const supabase = createClient()
+  const [loading, setLoading] = useState(true)
+  const [submission, setSubmission] = useState<SubmissionData | null>(null)
+  const [classData, setClassData] = useState<ClassDetails | null>(null)
+  const [session, setSession] = useState<SessionDetails | null>(null)
+  const [materials, setMaterials] = useState<ClassMaterial[]>([])
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([])
+  const [previews, setPreviews] = useState<string[]>([])
+  const [isUploading, setIsUploading] = useState(false)
+  const [downloadingMaterialId, setDownloadingMaterialId] = useState<string | null>(null)
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [successMessage, setSuccessMessage] = useState<string | null>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const fetchLessonDetails = useCallback(async (): Promise<LessonDetailsData> => {
+    const [{ data: classRow, error: classError }, { data: sessionRow, error: sessionError }] =
+      await Promise.all([
+        supabase
+          .from('classes')
+          .select('id, name, delivery_mode, meet_link, lessons_unlocked')
+          .eq('id', classId)
+          .maybeSingle(),
+        supabase
+          .from('sessions')
+          .select('id, title, session_date, start_time, end_time, note, homework_title, homework_description, homework_deadline, is_unlocked, session_status')
+          .eq('id', lessonId)
+          .eq('class_id', classId)
+          .maybeSingle(),
+      ])
+
+    if (classError) throw classError
+    if (sessionError) throw sessionError
+    if (!classRow || !sessionRow) {
+      throw new Error('Không tìm thấy buổi học trong lớp này.')
+    }
+
+    const [{ data: sessionMaterials, error: sessionMaterialsError }, { data: classMaterials, error: classMaterialsError }] = await Promise.all([
+      supabase
+        .from('class_lessons')
+        .select('id, title, file_name, file_path, file_size, drive_url')
+        .eq('class_id', classId)
+        .eq('session_id', lessonId)
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('class_lessons')
+        .select('id, title, file_name, file_path, file_size, drive_url')
+        .eq('class_id', classId)
+        .is('session_id', null)
+        .order('created_at', { ascending: false }),
+    ])
+    if (sessionMaterialsError) throw sessionMaterialsError
+    if (classMaterialsError) throw classMaterialsError
+    const lessonMaterials = [
+      ...((sessionMaterials ?? []) as ClassMaterial[]),
+      ...((classMaterials ?? []) as ClassMaterial[]),
+    ]
+
+    return {
+      classData: classRow as ClassDetails,
+      session: sessionRow as SessionDetails,
+      materials: lessonMaterials,
+    }
+  }, [classId, lessonId, supabase])
+
+  const fetchStudentSubmission = useCallback(async () => {
+    const { data: userData, error: userError } = await supabase.auth.getUser()
+    if (userError) throw userError
+    if (!userData.user) throw new Error('Vui lòng đăng nhập lại.')
+
+    const { data, error } = await supabase
+      .from('student_submissions')
+      .select('id, image_urls, submitted_at, is_late, status')
+      .eq('class_id', classId)
+      .eq('lesson_id', lessonId)
+      .eq('student_id', userData.user.id)
+      .maybeSingle()
+
+    if (error) throw error
+    if (!data) return null
+
+    const submissionRow = data as SubmissionRow
+    const [{ data: grades, error: gradesError }, signedImageUrls] = await Promise.all([
+      supabase
+        .from('homework_grades')
+        .select('score, feedback, graded_at')
+        .eq('submission_id', submissionRow.id)
+        .order('graded_at', { ascending: false })
+        .limit(1),
+      Promise.all((submissionRow.image_urls ?? []).map(async (storedPath) => {
+        const { data: signedFile, error: signedUrlError } = await supabase.storage
+          .from('homework_submissions')
+          .createSignedUrl(getHomeworkStoragePath(storedPath), 3600)
+        if (signedUrlError) throw signedUrlError
+        return signedFile.signedUrl
+      })),
+    ])
+
+    if (gradesError) throw gradesError
+
+    return {
+      id: submissionRow.id,
+      image_urls: signedImageUrls,
+      submitted_at: submissionRow.submitted_at,
+      is_late: Boolean(submissionRow.is_late),
+      status: submissionRow.status ?? 'submitted',
+      homework_grades: (grades ?? []) as GradeRow[],
+    } satisfies SubmissionData
+  }, [classId, lessonId, supabase])
+
+  useEffect(() => {
+    let cancelled = false
+
+    const loadSubmission = async () => {
+      try {
+        const [result, lessonDetails] = await Promise.all([
+          fetchStudentSubmission(),
+          fetchLessonDetails(),
+        ])
+        if (!cancelled) {
+          setSubmission(result)
+          setClassData(lessonDetails.classData)
+          setSession(lessonDetails.session)
+          setMaterials(lessonDetails.materials)
+          setErrorMessage(null)
+        }
+      } catch (error) {
+        if (!cancelled) setErrorMessage(`Không thể tải thông tin buổi học: ${getErrorMessage(error)}`)
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    }
+
+    void loadSubmission()
+    return () => {
+      cancelled = true
+    }
+  }, [fetchLessonDetails, fetchStudentSubmission])
+
+  useEffect(() => () => previews.forEach((preview) => URL.revokeObjectURL(preview)), [previews])
+
+  const handleFileSelect = (event: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files ?? [])
+    setSelectedFiles(files.filter((file) => file.type.startsWith('image/')))
+    setPreviews(files
+      .filter((file) => file.type.startsWith('image/'))
+      .map((file) => URL.createObjectURL(file)))
+    setErrorMessage(null)
+    setSuccessMessage(null)
+  }
+
+  const handleDownloadMaterial = async (material: ClassMaterial) => {
+    if (material.drive_url && isGoogleDriveUrl(material.drive_url)) {
+      window.open(material.drive_url, '_blank', 'noopener,noreferrer')
+      return
+    }
+    if (!material.file_path) {
+      setErrorMessage('Tài liệu không có đường dẫn hợp lệ.')
+      return
+    }
+    const filePath = material.file_path
+
+    setDownloadingMaterialId(material.id)
+    setErrorMessage(null)
+
+    try {
+      const { data, error } = await supabase.storage
+        .from('class-lessons')
+        .download(filePath)
+      if (error) throw error
+
+      const url = URL.createObjectURL(data)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = material.file_name || material.title
+      link.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (error) {
+      setErrorMessage(`Không thể tải tài liệu: ${getErrorMessage(error)}`)
+    } finally {
+      setDownloadingMaterialId(null)
+    }
+  }
+
+  const handleSubmitHomework = async () => {
+    if (selectedFiles.length === 0) {
+      setErrorMessage('Vui lòng chọn ảnh bài làm.')
+      return
+    }
+
+    setIsUploading(true)
+    setErrorMessage(null)
+    setSuccessMessage(null)
+    const uploadedPaths: string[] = []
+
+    try {
+      const { data: userData, error: userError } = await supabase.auth.getUser()
+      if (userError) throw userError
+      if (!userData.user) throw new Error('Vui lòng đăng nhập lại.')
+
+      const uploadedUrls: string[] = []
+      for (const [index, file] of selectedFiles.entries()) {
+        const compressedImage = await compressImage(file)
+        const filePath = `${classId}/${lessonId}/${userData.user.id}/${crypto.randomUUID()}-${index}.jpg`
+        const { data: uploadedFile, error: uploadError } = await supabase.storage
+          .from('homework_submissions')
+          .upload(filePath, compressedImage, { contentType: 'image/jpeg' })
+
+        if (uploadError) throw uploadError
+        uploadedPaths.push(uploadedFile.path)
+
+        uploadedUrls.push(uploadedFile.path)
+      }
+
+      const { error: submissionError } = await supabase
+        .from('student_submissions')
+        .upsert({
+          class_id: classId,
+          lesson_id: lessonId,
+          student_id: userData.user.id,
+          image_urls: uploadedUrls,
+          submitted_at: new Date().toISOString(),
+        }, { onConflict: 'class_id,lesson_id,student_id' })
+
+      if (submissionError) throw submissionError
+
+      const result = await fetchStudentSubmission()
+      setSubmission(result)
+      setSelectedFiles([])
+      setPreviews([])
+      if (fileInputRef.current) fileInputRef.current.value = ''
+      setSuccessMessage('Đã nộp bài tập thành công.')
+    } catch (error) {
+      if (uploadedPaths.length > 0) {
+        await supabase.storage.from('homework_submissions').remove(uploadedPaths)
+      }
+      setErrorMessage(`Lỗi nộp bài: ${getErrorMessage(error)}`)
+    } finally {
+      setIsUploading(false)
+    }
+  }
+
+  if (loading) {
+    return <div className="p-6 text-center text-slate-500">Đang tải thông tin buổi học...</div>
+  }
+
+  const grade = submission?.homework_grades[0]
+  const submissionIsLate = Boolean(submission?.is_late) || Boolean(
+    submission && session?.homework_deadline &&
+    new Date(submission.submitted_at) > new Date(session.homework_deadline)
+  )
+  const deadlineHasPassed = Boolean(
+    session?.homework_deadline && new Date() > new Date(session.homework_deadline)
+  )
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-5 p-4 pb-8 md:p-6">
+      <header className="flex flex-wrap items-start justify-between gap-4 border-b pb-4">
+        <div>
+          <h1 className="text-xl font-bold text-slate-800 sm:text-2xl">{session?.title || 'Chi tiết buổi học'}</h1>
+          <p className="text-sm text-slate-500">{classData?.name || `Mã lớp: ${classId}`}{session ? ` · ${session.session_date}` : ''}</p>
+        </div>
+        <Link href={`/hs/lop/${classId}`} className="text-sm text-slate-600 underline hover:text-slate-900">
+          Quay lại lớp học
+        </Link>
+      </header>
+
+      {errorMessage && (
+        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          {errorMessage}
+        </div>
+      )}
+      {successMessage && (
+        <div role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-700">
+          {successMessage}
+        </div>
+      )}
+
+      {session && classData && (
+        <section className="space-y-5 rounded-xl border bg-white p-5 shadow-sm md:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-4 border-b pb-4">
+            <div>
+              <p className="text-sm text-slate-500">{classData.name}</p>
+              <h2 className="mt-1 text-xl font-bold text-slate-800">{session.title}</h2>
+              <p className="mt-1 text-sm text-slate-500">
+                Ngày học: {session.session_date}
+                {session.start_time ? ` · ${session.start_time.slice(0, 5)}` : ''}
+                {session.end_time ? ` – ${session.end_time.slice(0, 5)}` : ''}
+              </p>
+              {session.note && (
+                <p className="mt-3 whitespace-pre-wrap text-sm text-slate-700">{session.note}</p>
+              )}
+            </div>
+            <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">
+              Hình thức: {classData.delivery_mode === 'online' ? 'Học Online' : 'Học Offline'}
+            </span>
+          </div>
+
+          {classData.delivery_mode === 'online' && classData.meet_link && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-200 bg-blue-50 p-4">
+              <div>
+                <p className="font-semibold text-blue-900">Phòng học trực tuyến</p>
+                <p className="break-all text-xs text-blue-700">{classData.meet_link}</p>
+              </div>
+              <a
+                href={classData.meet_link}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700"
+              >
+                Vào lớp học
+              </a>
+            </div>
+          )}
+
+          {(session.homework_title || session.homework_description || session.homework_deadline) && (
+            <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-4">
+              <h3 className="font-semibold text-amber-950">
+                {session.homework_title || 'Bài tập về nhà'}
+              </h3>
+              {session.homework_description && (
+                <p className="whitespace-pre-wrap text-sm text-amber-900">
+                  {session.homework_description}
+                </p>
+              )}
+              {session.homework_deadline && (
+                <p className="text-sm font-medium text-amber-900">
+                  Hạn nộp: {new Date(session.homework_deadline).toLocaleString('vi-VN')}
+                  {deadlineHasPassed && !submission && ' · Đã quá hạn, vẫn có thể nộp và sẽ được đánh dấu trễ'}
+                </p>
+              )}
+            </div>
+          )}
+
+          <div className="space-y-3">
+            <div>
+              <h3 className="font-semibold text-slate-800">Tài liệu và giáo trình</h3>
+              <p className="text-sm text-slate-500">
+                Tài liệu và bài giảng được mở theo trạng thái của lớp và buổi học.
+              </p>
+            </div>
+            {!classData.lessons_unlocked && !session.is_unlocked ? (
+              <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+                Gia sư chưa mở khóa buổi học này. Bạn có thể quay lại sau.
+              </p>
+            ) : materials.length === 0 ? (
+              <p className="text-sm text-slate-500">Chưa có tài liệu đính kèm cho lớp học này.</p>
+            ) : (
+              <ul className="divide-y rounded-lg border">
+                {materials.map((material) => (
+                  <li
+                    key={material.id}
+                    className="flex flex-wrap items-center justify-between gap-3 p-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="break-words text-sm font-medium text-slate-800">{material.title}</p>
+                      <p className="text-xs text-slate-500">{material.drive_url
+                        ? 'Google Drive'
+                        : `${material.file_name || 'Tài liệu đã tải lên'}${material.file_size ? ` · ${(material.file_size / (1024 * 1024)).toFixed(1)} MB` : ''}`}
+                      </p>
+                    </div>
+                    {material.drive_url && isGoogleDriveUrl(material.drive_url) ? (
+                      <a
+                        href={material.drive_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="rounded-md border px-3 py-1.5 text-sm hover:bg-slate-50"
+                      >
+                        Mở Google Drive
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadMaterial(material)}
+                        disabled={downloadingMaterialId === material.id}
+                        className="rounded-md border px-3 py-1.5 text-sm hover:bg-slate-50 disabled:opacity-50"
+                      >
+                        {downloadingMaterialId === material.id ? 'Đang tải...' : 'Tải về'}
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
+      )}
+
+      {submission ? (
+        <section className="space-y-6 rounded-xl border bg-white p-5 shadow-sm md:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b pb-4">
+            <div>
+              <span className="block text-sm text-slate-500">Thời gian nộp bài</span>
+              <span className="font-medium text-slate-800">
+                {new Date(submission.submitted_at).toLocaleString('vi-VN')}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                submissionIsLate
+                  ? 'bg-red-100 text-red-700'
+                  : 'bg-green-100 text-green-700'
+              }`}>
+                {submissionIsLate ? 'Nộp muộn' : 'Nộp đúng hạn'}
+              </span>
+              {grade ? (
+                <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800">
+                  Đã chấm điểm
+                </span>
+              ) : (
+                <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">
+                  Đang chờ chấm
+                </span>
+              )}
+            </div>
+          </div>
+
+          {grade ? (
+            <div className="space-y-3 rounded-lg border border-emerald-200 bg-emerald-50/60 p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-lg font-bold text-emerald-900">Kết quả bài tập</h2>
+                <p className="text-right">
+                  <span className="text-3xl font-extrabold text-emerald-700">{grade.score}</span>
+                  <span className="font-bold text-emerald-800"> / 10 điểm</span>
+                </p>
+              </div>
+              {grade.feedback && (
+                <div className="space-y-2 border-t border-emerald-200 pt-3">
+                  <h3 className="text-xs font-semibold uppercase text-emerald-800">Nhận xét của gia sư</h3>
+                  <blockquote className="whitespace-pre-line rounded-md border border-emerald-100 bg-white/80 p-3 text-sm italic text-emerald-950">
+                    {grade.feedback}
+                  </blockquote>
+                </div>
+              )}
+              {grade.graded_at && (
+                <p className="text-xs text-emerald-800">
+                  Chấm lúc: {new Date(grade.graded_at).toLocaleString('vi-VN')}
+                </p>
+              )}
+            </div>
+          ) : (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+              Gia sư đang kiểm tra và chấm bài. Kết quả sẽ hiển thị tại đây khi hoàn tất.
+            </div>
+          )}
+
+          <div className="space-y-3">
+            <h2 className="text-sm font-semibold text-slate-800">
+              Bài làm đã nộp ({submission.image_urls.length} ảnh)
+            </h2>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {submission.image_urls.map((url, index) => (
+                <a
+                  key={`${submission.id}-${index}`}
+                  href={url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="relative block aspect-square overflow-hidden rounded-lg border hover:opacity-90"
+                >
+                  <Image
+                    src={url}
+                    alt={`Ảnh bài làm ${index + 1}`}
+                    fill
+                    unoptimized
+                    sizes="(max-width: 640px) 50vw, 33vw"
+                    className="object-cover"
+                  />
+                </a>
+              ))}
+            </div>
+          </div>
+        </section>
+      ) : (
+        <section className="space-y-4 rounded-xl border bg-white p-5 shadow-sm md:p-6">
+          <div>
+            <h2 className="text-lg font-bold text-slate-800">Nộp bài tập về nhà</h2>
+            <p className="mt-1 text-sm text-slate-500">Chọn ảnh rõ nét, có thể nộp nhiều ảnh cùng lúc.</p>
+          </div>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            onChange={handleFileSelect}
+            className="block w-full text-sm text-slate-600 file:mr-3 file:rounded-md file:border file:bg-slate-50 file:px-3 file:py-2"
+          />
+
+          {previews.length > 0 && (
+            <div className="grid grid-cols-2 gap-3 pt-2 sm:grid-cols-3">
+              {previews.map((preview, index) => (
+                <div key={`${preview}-${index}`} className="relative aspect-square overflow-hidden rounded-lg border">
+                  <Image
+                    src={preview}
+                    alt={`Ảnh xem trước ${index + 1}`}
+                    fill
+                    unoptimized
+                    sizes="(max-width: 640px) 50vw, 33vw"
+                    className="object-cover"
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={handleSubmitHomework}
+            disabled={isUploading || selectedFiles.length === 0}
+            className="w-full rounded-lg bg-blue-600 py-2.5 font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+          >
+            {isUploading ? 'Đang gửi bài...' : 'Nộp bài ngay'}
+          </button>
+        </section>
+      )}
+    </div>
+  )
+}

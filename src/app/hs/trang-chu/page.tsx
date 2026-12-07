@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
+import { ArrowRight, ArrowUpRight, BookOpen, Clock3, DoorOpen, KeyRound, Laptop, LockKeyhole, PencilLine } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 
 interface ClassItem {
@@ -126,111 +127,26 @@ export default function StudentHomePage() {
   }
 
   return (
-    <div className="max-w-4xl mx-auto space-y-8 p-4">
-      {/* Khối Nhập mã mời */}
-      <div className="bg-white p-6 rounded-xl border shadow-sm space-y-4">
-        <div>
-          <h1 className="text-xl font-bold text-slate-800">Tham gia lớp học mới</h1>
-          <p className="text-sm text-slate-500">
-            Nhập mã mời được gia sư cung cấp (Ví dụ: TOAN7A-X9K2)
-          </p>
-        </div>
-
-        {message && (
-          <div
-            className={`p-3 rounded-lg text-sm border ${
-              message.type === 'success'
-                ? 'bg-green-50 text-green-700 border-green-200'
-                : 'bg-red-50 text-red-700 border-red-200'
-            }`}
-          >
-            {message.text}
-          </div>
-        )}
-
-        <form onSubmit={handleJoinClass} className="flex gap-3">
-          <input
-            type="text"
-            required
-            value={inviteCode}
-            onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
-            placeholder="Nhập mã mời..."
-            className="flex-1 px-4 py-2.5 border rounded-lg focus:ring-2 focus:ring-green-500 outline-none uppercase font-mono tracking-wider"
-          />
-          <button
-            type="submit"
-            disabled={loading}
-            className="px-6 py-2.5 bg-green-600 text-white font-medium rounded-lg hover:bg-green-700 transition disabled:opacity-50"
-          >
-            {loading ? 'Đang xử lý...' : 'Tham gia'}
-          </button>
+    <div className="student-dashboard">
+      <section className="student-join-card">
+        <div className="student-join-heading"><span className="student-join-icon"><DoorOpen size={19} /></span><div><h1>Tham gia lớp học mới</h1><p>Nhập mã mời lớp</p></div><span className="student-join-tip"><PencilLine size={11} /> Nhập mã lớp</span></div>
+        {message && <div role="status" className={`student-feedback ${message.type}`}>{message.text}</div>}
+        <form onSubmit={handleJoinClass} className="student-join-form">
+          <label className="student-code-field"><LockKeyhole size={15} /><input type="text" required value={inviteCode} onChange={(e) => setInviteCode(e.target.value.toUpperCase())} placeholder="NHẬP MÃ MỜI (VÍ DỤ: TOAN7A-X9K2)..." /></label>
+          <button type="submit" disabled={loading}><ArrowRight size={15} />{loading ? 'Đang xử lý...' : 'Tham gia'}</button>
         </form>
-      </div>
+      </section>
 
-      {/* Danh sách lớp đã tham gia */}
-      <div className="space-y-4">
-        <h2 className="text-lg font-bold text-slate-800">Lớp học của tôi</h2>
-
-        {fetching ? (
-          <p className="text-sm text-slate-500">Đang tải danh sách lớp...</p>
-        ) : classFetchError ? (
-          <div role="alert" className="space-y-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-            <p>{classFetchError}</p>
-            <button
-              type="button"
-              onClick={fetchMyClasses}
-              className="font-medium underline underline-offset-2"
-            >
-              Thử tải lại
-            </button>
-          </div>
-        ) : joinedClasses.length === 0 ? (
-          <div className="text-center py-8 bg-slate-50 rounded-xl border border-dashed border-slate-300">
-            <p className="text-slate-500 text-sm">Bạn chưa tham gia lớp học nào.</p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {joinedClasses.map((cls) => (
-              <div key={cls.id} className="bg-white p-5 rounded-xl border shadow-sm space-y-3">
-                <div className="flex justify-between items-start">
-                  <div>
-                    <h3 className="font-bold text-slate-800 text-lg">{cls.name}</h3>
-                    <p className="text-xs text-slate-500">Khối/Lớp: {cls.grade}</p>
-                  </div>
-                  <span className="px-2.5 py-1 bg-green-100 text-green-700 text-xs font-semibold rounded-full">
-                    Đã tham gia
-                  </span>
-                </div>
-
-                <div className="text-sm text-slate-600 space-y-1">
-                  <p>💰 Học phí: {Number(cls.fee_per_session).toLocaleString('vi-VN')} đ/buổi</p>
-                  <p>Hình thức: {cls.delivery_mode === 'offline' ? 'Offline' : 'Online'}</p>
-                  {cls.delivery_mode === 'online' && cls.meet_link && (
-                    <p className="truncate">
-                      🔗 Meet:{' '}
-                      <a
-                        href={cls.meet_link}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-blue-600 hover:underline"
-                      >
-                        {cls.meet_link}
-                      </a>
-                    </p>
-                  )}
-                </div>
-                <Link
-                  href={`/hs/lop/${cls.id}`}
-                  className="inline-flex items-center gap-1 text-sm font-medium text-blue-600 hover:text-blue-700"
-                >
-                  {cls.lessons_unlocked ? 'Xem bài giảng và buổi học' : 'Xem lớp học'}
-                  <span aria-hidden="true">→</span>
-                </Link>
-              </div>
-            ))}
-          </div>
+      <section id="classes" className="student-classes-section">
+        <div className="student-section-heading"><h2>Lớp học của tôi <span>{joinedClasses.length} lớp học</span></h2><small>Năm học 2026 - 2027</small></div>
+        {fetching ? <div className="student-state-card">Đang tải danh sách lớp...</div> : classFetchError ? <div role="alert" className="student-state-card student-error"><p>{classFetchError}</p><button type="button" onClick={fetchMyClasses}>Thử tải lại</button></div> : joinedClasses.length === 0 ? <div className="student-state-card"><BookOpen size={22} /><p>Bạn chưa tham gia lớp học nào.</p><small>Nhập mã mời của gia sư ở phía trên để bắt đầu nhé.</small></div> : (
+          <div className="student-classes-grid">{joinedClasses.map((cls, index) => <article key={cls.id} className={`student-class-card tone-${index % 2}`}>
+            <div className="student-class-top"><div><h3>{cls.name}</h3><p className="student-grade">Khối/Lớp: {cls.grade}</p></div><span className="student-enrolled">Đã tham gia</span></div>
+            <div className="student-class-meta"><div><span>Hình thức</span><b className="student-meta-pill"><i />{cls.delivery_mode === 'offline' ? 'Offline' : 'Online (Google Meet)'}</b></div>{cls.delivery_mode === 'online' && cls.meet_link && <div><span>Phòng học Meet</span><a href={cls.meet_link} target="_blank" rel="noreferrer">{cls.meet_link}<ArrowUpRight size={12} /></a></div>}<div><span>Học phí / buổi</span><b>{Number(cls.fee_per_session).toLocaleString('vi-VN')} đ</b></div><div><span>Buổi học tiếp theo</span><b className="student-meta-pill"><Clock3 size={12} />Xem lịch học</b></div></div>
+            <div className="student-class-actions"><Link href={`/hs/lop/${cls.id}`}>{cls.lessons_unlocked ? 'Xem bài giảng và buổi học' : 'Xem lớp học'} <ArrowRight size={13} /></Link>{cls.delivery_mode === 'online' && cls.meet_link && <a className="student-meet-button" href={cls.meet_link} target="_blank" rel="noreferrer"><Laptop size={13} /> Vào học Meet</a>}</div>
+          </article>)}</div>
         )}
-      </div>
+      </section>
     </div>
   )
 }

@@ -1,8 +1,16 @@
 'use client'
 
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
+import {
+  BookOpen,
+  CalendarDays,
+  FileText,
+  Users,
+  Wallet,
+} from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+import { isGoogleDriveUrl } from '@/lib/google-drive'
 
 interface ClassData {
   id: string
@@ -21,13 +29,32 @@ interface Student {
   email: string
 }
 
+interface StudentLog {
+  id: string
+  student_id: string
+  log_type: 'violation' | 'praise' | 'note'
+  title: string
+  description: string | null
+  points_deducted: number
+  created_at: string
+}
+
 interface Lesson {
   id: string
   title: string
-  file_name: string
-  file_path: string
-  file_size: number
+  file_name: string | null
+  file_path: string | null
+  file_size: number | null
+  drive_url: string | null
+  session_id: string | null
+  material_type: 'document' | 'homework' | null
   created_at: string
+}
+
+interface Curriculum {
+  id: string
+  title: string
+  grade_level: number | null
 }
 
 interface Session {
@@ -38,38 +65,68 @@ interface Session {
   note: string | null
 }
 
+interface AttendanceRecord {
+  student_id: string
+  status: 'present' | 'absent' | 'late'
+}
+
+function getErrorMessage(error: unknown) {
+  if (error instanceof Error) return error.message
+  if (typeof error === 'object' && error !== null && 'message' in error) {
+    return String(error.message)
+  }
+  return String(error)
+}
+
 export default function ClassDetailClient({ classId }: { classId: string }) {
   const supabase = createClient()
 
   const [classData, setClassData] = useState<ClassData | null>(null)
   const [students, setStudents] = useState<Student[]>([])
+  const [studentLogs, setStudentLogs] = useState<StudentLog[]>([])
   const [sessions, setSessions] = useState<Session[]>([])
   const [lessons, setLessons] = useState<Lesson[]>([])
+  const [curricula, setCurricula] = useState<Curriculum[]>([])
+  const [appliedCurriculumIds, setAppliedCurriculumIds] = useState<string[]>([])
+  const [selectedCurriculumId, setSelectedCurriculumId] = useState('')
   const [loading, setLoading] = useState(true)
   const [deliveryMode, setDeliveryMode] = useState<'online' | 'offline'>('online')
   const [meetLink, setMeetLink] = useState('')
   const [savingSettings, setSavingSettings] = useState(false)
   const [savingUnlock, setSavingUnlock] = useState(false)
-  const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [lessonTitle, setLessonTitle] = useState('')
-  const [uploadingLesson, setUploadingLesson] = useState(false)
+  const [lessonDriveUrl, setLessonDriveUrl] = useState('')
+  const [savingLesson, setSavingLesson] = useState(false)
   const [deletingLessonId, setDeletingLessonId] = useState<string | null>(null)
   const [downloadingLessonId, setDownloadingLessonId] = useState<string | null>(null)
-  const fileInputRef = useRef<HTMLInputElement>(null)
 
   // Form tạo buổi học
   const [newSessionTitle, setNewSessionTitle] = useState('')
   const [newSessionDate, setNewSessionDate] = useState('')
   const [creatingSession, setCreatingSession] = useState(false)
+  const [applyingCurriculum, setApplyingCurriculum] = useState(false)
+  const [curriculumStartDate, setCurriculumStartDate] = useState('')
 
   // Điểm danh
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
   const [attendanceData, setAttendanceData] = useState<Record<string, 'present' | 'absent' | 'late'>>({})
   const [savingAttendance, setSavingAttendance] = useState(false)
+  const [activeLogStudentId, setActiveLogStudentId] = useState<string | null>(null)
+  const [logType, setLogType] = useState<StudentLog['log_type']>('violation')
+  const [logTitle, setLogTitle] = useState('')
+  const [logDescription, setLogDescription] = useState('')
+  const [logPoints, setLogPoints] = useState('0')
+  const [savingLog, setSavingLog] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
+  const [activeView, setActiveView] = useState<'overview' | 'students' | 'sessions'>('overview')
 
   useEffect(() => {
-    setNewSessionDate(new Date().toISOString().split('T')[0])
+    const timer = window.setTimeout(() => {
+      const today = new Date().toISOString().split('T')[0]
+      setNewSessionDate(today)
+      setCurriculumStartDate(today)
+    }, 0)
+    return () => window.clearTimeout(timer)
   }, [])
 
   // Tải thông tin lớp, danh sách học sinh và danh sách buổi học
@@ -84,31 +141,40 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
         .eq('id', classId)
         .single()
       if (classError) throw classError
-      setClassData(cls)
+      setClassData({ ...cls, lessons_unlocked: Number(cls.lessons_unlocked) !== 0 })
       setDeliveryMode(cls.delivery_mode ?? 'online')
       setMeetLink(cls.meet_link ?? '')
 
       const { data: lessonData, error: lessonError } = await supabase
         .from('class_lessons')
-        .select('id, title, file_name, file_path, file_size, created_at')
+        .select('id, title, file_name, file_path, file_size, drive_url, session_id, material_type, created_at')
         .eq('class_id', classId)
         .order('created_at', { ascending: false })
       if (lessonError) throw lessonError
       setLessons(lessonData || [])
 
-      const { data: stdData } = await supabase
-        .from('class_students')
-        .select('student_id, profiles:student_id (id, full_name, email)')
-        .eq('class_id', classId)
+      const { data: studentData, error: studentsError } = await supabase.rpc(
+        'get_tutor_class_students',
+        { p_class_id: classId }
+      )
+      if (studentsError) throw studentsError
+      setStudents((studentData ?? []).map((student: {
+        id: string
+        full_name: string | null
+        email: string | null
+      }) => ({
+        id: student.id,
+        full_name: student.full_name || 'Học sinh',
+        email: student.email || '',
+      })))
 
-      if (stdData) {
-        const stdList = stdData.map((item: any) => ({
-          id: item.profiles?.id || item.student_id,
-          full_name: item.profiles?.full_name || 'Học sinh',
-          email: item.profiles?.email || '',
-        }))
-        setStudents(stdList)
-      }
+      const { data: logData, error: logsError } = await supabase
+        .from('student_logs')
+        .select('id, student_id, log_type, title, description, points_deducted, created_at')
+        .eq('class_id', classId)
+        .order('created_at', { ascending: false })
+      if (logsError) throw logsError
+      setStudentLogs((logData ?? []) as StudentLog[])
 
       const { data: sessData } = await supabase
         .from('sessions')
@@ -117,9 +183,36 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
         .order('session_date', { ascending: false })
 
       setSessions(sessData || [])
+
+      const [curriculaResult, applicationsResult] = await Promise.all([
+        supabase
+          .from('curricula')
+          .select('id, title, grade_level')
+          .order('title', { ascending: true }),
+        supabase
+          .from('class_curriculum_applications')
+          .select('curriculum_id')
+          .eq('class_id', classId),
+      ])
+
+      if (curriculaResult.error) throw curriculaResult.error
+      if (applicationsResult.error) throw applicationsResult.error
+      const availableCurricula = (curriculaResult.data ?? []) as Curriculum[]
+      const appliedIds = (applicationsResult.data ?? []).map((application) => application.curriculum_id)
+      setCurricula(availableCurricula)
+      setAppliedCurriculumIds(appliedIds)
+      setSelectedCurriculumId((current) => (
+        current && availableCurricula.some((curriculum) => curriculum.id === current && !appliedIds.includes(current))
+          ? current
+          : availableCurricula.find((curriculum) => !appliedIds.includes(curriculum.id))?.id ?? ''
+      ))
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Lỗi không xác định'
-      console.error('Lỗi tải thông tin lớp:', message)
+      const message =
+        err instanceof Error
+          ? err.message
+          : typeof err === 'object' && err !== null && 'message' in err
+            ? String(err.message)
+            : String(err)
       setMsg(`Lỗi tải dữ liệu lớp học: ${message}`)
     } finally {
       setLoading(false)
@@ -127,7 +220,10 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
   }, [classId, supabase])
 
   useEffect(() => {
-    fetchClassInfo()
+    const timer = window.setTimeout(() => {
+      void fetchClassInfo()
+    }, 0)
+    return () => window.clearTimeout(timer)
   }, [fetchClassInfo])
 
   const handleSaveClassSettings = async (e: React.FormEvent) => {
@@ -164,101 +260,97 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
     setMsg(null)
 
     try {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('classes')
-        .update({ lessons_unlocked: nextUnlocked })
+        .update({ lessons_unlocked: nextUnlocked ? 1 : 0 })
         .eq('id', classId)
+        .select('lessons_unlocked')
+        .single()
 
       if (error) throw error
-      setClassData({ ...classData, lessons_unlocked: nextUnlocked })
-      setMsg(nextUnlocked ? 'Đã mở khóa bài giảng cho học sinh trong lớp.' : 'Đã khóa bài giảng.')
+      const isUnlocked = Number(data.lessons_unlocked) !== 0
+      setClassData({ ...classData, lessons_unlocked: isUnlocked })
+      setMsg(isUnlocked ? 'Đã mở khóa tài liệu dùng chung của lớp.' : 'Đã khóa tài liệu dùng chung của lớp.')
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Lỗi không xác định'
+      const message =
+        err instanceof Error
+          ? err.message
+          : typeof err === 'object' && err !== null && 'message' in err
+            ? String(err.message)
+            : String(err)
       setMsg(`Lỗi thay đổi trạng thái mở khóa: ${message}`)
     } finally {
       setSavingUnlock(false)
     }
   }
 
-  const handleUploadLesson = async (e: React.FormEvent) => {
+  const handleSaveLessonLink = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!selectedFile) {
-      setMsg('Vui lòng chọn tài liệu cần tải lên.')
-      return
-    }
-    if (selectedFile.size > 25 * 1024 * 1024) {
-      setMsg('Mỗi tài liệu không được vượt quá 25 MB.')
+    const driveUrl = lessonDriveUrl.trim()
+    if (!isGoogleDriveUrl(driveUrl)) {
+      setMsg('Vui lòng nhập đường dẫn Google Drive hoặc Google Docs hợp lệ (https://).')
       return
     }
 
-    setUploadingLesson(true)
+    setSavingLesson(true)
     setMsg(null)
-    const filePath = `${classId}/${crypto.randomUUID()}-${selectedFile.name.replace(/[^\w.-]+/g, '-')}`
 
     try {
       const { data: userData, error: userError } = await supabase.auth.getUser()
       if (userError) throw userError
       if (!userData.user) throw new Error('Vui lòng đăng nhập lại.')
 
-      const { error: uploadError } = await supabase.storage
-        .from('class-lessons')
-        .upload(filePath, selectedFile, { contentType: selectedFile.type || undefined })
-      if (uploadError) throw uploadError
-
       const { error: lessonError } = await supabase.from('class_lessons').insert({
         class_id: classId,
-        title: lessonTitle.trim() || selectedFile.name,
-        file_name: selectedFile.name,
-        file_path: filePath,
-        content_type: selectedFile.type || null,
-        file_size: selectedFile.size,
+        title: lessonTitle.trim() || 'Tài liệu',
+        drive_url: driveUrl,
         uploaded_by: userData.user.id,
       })
-
-      if (lessonError) {
-        const { error: cleanupError } = await supabase.storage
-          .from('class-lessons')
-          .remove([filePath])
-        if (cleanupError) {
-          console.error('Không thể dọn tệp tải lên chưa được lưu:', cleanupError.message)
-        }
-        throw lessonError
-      }
+      if (lessonError) throw lessonError
 
       const { data, error: refreshError } = await supabase
         .from('class_lessons')
-        .select('id, title, file_name, file_path, file_size, created_at')
+        .select('id, title, file_name, file_path, file_size, drive_url, session_id, material_type, created_at')
         .eq('class_id', classId)
         .order('created_at', { ascending: false })
       if (refreshError) throw refreshError
 
       setLessons(data || [])
-      setSelectedFile(null)
       setLessonTitle('')
-      if (fileInputRef.current) fileInputRef.current.value = ''
-      setMsg('Đã tải tài liệu lên lớp học.')
+      setLessonDriveUrl('')
+      setMsg('Đã thêm liên kết tài liệu vào lớp học.')
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Lỗi không xác định'
-      setMsg(`Lỗi tải tài liệu: ${message}`)
+      setMsg(`Lỗi thêm liên kết tài liệu: ${message}`)
     } finally {
-      setUploadingLesson(false)
+      setSavingLesson(false)
     }
   }
 
   const handleDownloadLesson = async (lesson: Lesson) => {
+    if (lesson.drive_url && isGoogleDriveUrl(lesson.drive_url)) {
+      window.open(lesson.drive_url, '_blank', 'noopener,noreferrer')
+      return
+    }
+    if (!lesson.file_path) {
+      setMsg('Tài liệu không có đường dẫn hợp lệ.')
+      return
+    }
+    const filePath = lesson.file_path
+
     setDownloadingLessonId(lesson.id)
     setMsg(null)
 
     try {
       const { data, error } = await supabase.storage
         .from('class-lessons')
-        .download(lesson.file_path)
+        .download(filePath)
       if (error) throw error
 
       const url = URL.createObjectURL(data)
       const link = document.createElement('a')
       link.href = url
-      link.download = lesson.file_name
+      link.download = lesson.file_name || lesson.title
       link.click()
       setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch (err) {
@@ -274,10 +366,12 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
     setMsg(null)
 
     try {
-      const { error: fileError } = await supabase.storage
-        .from('class-lessons')
-        .remove([lesson.file_path])
-      if (fileError) throw fileError
+      if (lesson.file_path) {
+        const { error: fileError } = await supabase.storage
+          .from('class-lessons')
+          .remove([lesson.file_path])
+        if (fileError) throw fileError
+      }
 
       const { error: lessonError } = await supabase
         .from('class_lessons')
@@ -315,10 +409,51 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
       setNewSessionTitle('')
       setMsg('Đã tạo buổi học thành công!')
       fetchClassInfo()
-    } catch (err: any) {
-      setMsg(`Lỗi: ${err.message}`)
+    } catch (err: unknown) {
+      setMsg(`Lỗi: ${getErrorMessage(err)}`)
     } finally {
       setCreatingSession(false)
+    }
+  }
+
+  const handleApplyCurriculum = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!selectedCurriculumId || !curriculumStartDate) {
+      setMsg('Vui lòng chọn giáo trình và ngày bắt đầu.')
+      return
+    }
+
+    const curriculum = curricula.find((item) => item.id === selectedCurriculumId)
+    if (!curriculum) {
+      setMsg('Không tìm thấy giáo trình đã chọn.')
+      return
+    }
+    if (!window.confirm(`Áp dụng "${curriculum.title}"? Các buổi học và tài liệu mẫu sẽ được thêm vào lớp. Mỗi giáo trình chỉ áp dụng một lần cho mỗi lớp.`)) {
+      return
+    }
+
+    setApplyingCurriculum(true)
+    setMsg(null)
+    try {
+      const { data, error } = await supabase.rpc('apply_curriculum_to_class', {
+        p_class_id: classId,
+        p_curriculum_id: selectedCurriculumId,
+        p_start_date: curriculumStartDate,
+      })
+      if (error) throw error
+
+      await fetchClassInfo()
+      setMsg(`Đã tạo ${data} buổi học từ giáo trình "${curriculum.title}" và đồng bộ tài liệu mẫu.`)
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : typeof err === 'object' && err !== null && 'message' in err
+            ? String(err.message)
+            : String(err)
+      setMsg(`Lỗi áp dụng giáo trình: ${message}`)
+    } finally {
+      setApplyingCurriculum(false)
     }
   }
 
@@ -338,9 +473,9 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
     })
 
     if (data) {
-      data.forEach((item: any) => {
+      for (const item of data as AttendanceRecord[]) {
         initialMap[item.student_id] = item.status
-      })
+      }
     }
 
     setAttendanceData(initialMap)
@@ -367,10 +502,58 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
 
       setMsg('Đã lưu dữ liệu điểm danh thành công!')
       setActiveSessionId(null)
-    } catch (err: any) {
-      setMsg(`Lỗi lưu điểm danh: ${err.message}`)
+    } catch (err: unknown) {
+      setMsg(`Lỗi lưu điểm danh: ${getErrorMessage(err)}`)
     } finally {
       setSavingAttendance(false)
+    }
+  }
+
+  const handleCreateStudentLog = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!activeLogStudentId || !logTitle.trim()) return
+
+    setSavingLog(true)
+    setMsg(null)
+
+    try {
+      const { data: { user }, error: userError } = await supabase.auth.getUser()
+      if (userError) throw userError
+      if (!user) throw new Error('Vui lòng đăng nhập lại.')
+
+      const { error } = await supabase.from('student_logs').insert({
+        class_id: classId,
+        student_id: activeLogStudentId,
+        log_type: logType,
+        title: logTitle.trim(),
+        description: logDescription.trim() || null,
+        points_deducted: logType === 'violation' ? Number(logPoints) || 0 : 0,
+        created_by: user.id,
+      })
+      if (error) throw error
+
+      const { data, error: refreshError } = await supabase
+        .from('student_logs')
+        .select('id, student_id, log_type, title, description, points_deducted, created_at')
+        .eq('class_id', classId)
+        .order('created_at', { ascending: false })
+      if (refreshError) throw refreshError
+
+      setStudentLogs((data ?? []) as StudentLog[])
+      setLogTitle('')
+      setLogDescription('')
+      setLogPoints('0')
+      setActiveLogStudentId(null)
+      setMsg('Đã lưu nhật ký học sinh.')
+    } catch (err) {
+      const message = err instanceof Error
+        ? err.message
+        : typeof err === 'object' && err !== null && 'message' in err
+          ? String(err.message)
+          : String(err)
+      setMsg(`Lỗi lưu nhật ký: ${message}`)
+    } finally {
+      setSavingLog(false)
     }
   }
 
@@ -383,41 +566,68 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
   }
 
   return (
-    <div className="max-w-5xl mx-auto p-4 space-y-6">
-      <div className="flex justify-between items-start bg-white p-6 rounded-xl border shadow-sm">
-        <div className="space-y-1">
-          <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-bold text-slate-800">{classData.name}</h1>
-            <span className="px-3 py-1 bg-blue-100 text-blue-700 font-semibold text-xs rounded-full">
-              Khối {classData.grade}
-            </span>
+    <div className="mx-auto max-w-7xl space-y-4 p-2 sm:p-4">
+      <section id="overview" className="rounded-3xl border border-emerald-100/90 bg-white/80 p-4 shadow-sm backdrop-blur-md sm:p-6">
+        <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+          <div className="min-w-0">
+            <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-emerald-100 bg-emerald-50/80 px-3 py-1 text-xs font-semibold text-emerald-800"><BookOpen className="h-3.5 w-3.5" /> Lớp học · Khối {classData.grade}</div>
+            <h1 className="text-xl font-extrabold tracking-tight text-slate-800 sm:text-2xl">{classData.name}</h1>
+            <p className="mt-1 text-sm text-slate-500">Theo dõi tiến độ buổi học, điểm danh, bài tập và học phí.</p>
+            <p className="mt-2 text-xs text-slate-500">Mã mời học sinh: <code className="rounded-full bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-800">{classData.invite_code}</code></p>
           </div>
-          <p className="text-sm text-slate-500">
-            Mã mời học sinh: <code className="font-mono font-bold text-blue-600 bg-slate-100 px-2 py-0.5 rounded">{classData.invite_code}</code>
-          </p>
-          <p className="text-sm text-slate-600">
-            💰 Học phí: {Number(classData.fee_per_session).toLocaleString('vi-VN')} đ/buổi
-          </p>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <Link href={`/gs/lop/${classId}/bao-cao`} className="rounded-full border border-emerald-100 bg-white/80 px-4 py-2 text-sm font-semibold text-emerald-800 transition hover:bg-emerald-50">Báo cáo lớp</Link>
+            <button type="button" onClick={() => setActiveView('sessions')} className="rounded-full bg-emerald-800 px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-900">＋ Thêm buổi học</button>
+          </div>
         </div>
-        <Link href="/gs/lop" className="text-sm text-slate-600 hover:text-slate-900 underline">
-          ← Danh sách lớp
-        </Link>
-      </div>
+        <nav aria-label="Điều hướng lớp học" className="mt-5 flex gap-1.5 overflow-x-auto border-t border-emerald-100 pt-3">
+          <button type="button" aria-pressed={activeView === 'overview'} onClick={() => { setActiveView('overview'); setActiveSessionId(null) }} className={`shrink-0 rounded-full px-4 py-2 text-xs font-bold transition ${activeView === 'overview' ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:bg-emerald-50 hover:text-emerald-800'}`}>Tổng quan</button>
+          <button type="button" aria-pressed={activeView === 'students'} onClick={() => { setActiveView('students'); setActiveSessionId(null) }} className={`shrink-0 rounded-full px-4 py-2 text-xs font-semibold transition ${activeView === 'students' ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:bg-emerald-50 hover:text-emerald-800'}`}>Học sinh ({students.length})</button>
+          <button type="button" aria-pressed={activeView === 'sessions'} onClick={() => setActiveView('sessions')} className={`shrink-0 rounded-full px-4 py-2 text-xs font-semibold transition ${activeView === 'sessions' ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:bg-emerald-50 hover:text-emerald-800'}`}>Buổi học &amp; Giáo trình</button>
+          <Link href={`/gs/lop/${classId}/lich-diem-danh`} className="shrink-0 rounded-full px-4 py-2 text-xs font-semibold text-slate-600 transition hover:bg-emerald-50 hover:text-emerald-800">Lịch &amp; Điểm danh</Link>
+          <Link href={`/gs/lop/${classId}/btvn`} className="shrink-0 rounded-full px-4 py-2 text-xs font-semibold text-slate-600 transition hover:bg-emerald-50 hover:text-emerald-800">Bài tập &amp; Đề thi</Link>
+          <Link href={`/gs/lop/${classId}/hoc-phi`} className="shrink-0 rounded-full px-4 py-2 text-xs font-semibold text-slate-600 transition hover:bg-emerald-50 hover:text-emerald-800">Học phí &amp; Báo cáo</Link>
+        </nav>
+      </section>
 
-      {msg && (
-        <div className="p-3 bg-blue-50 text-blue-700 text-sm rounded-lg border border-blue-200">
-          {msg}
+      {msg && <div role="status" className="rounded-2xl border border-emerald-200 bg-emerald-50/90 p-3 text-sm text-emerald-800">{msg}</div>}
+
+      {activeView === 'overview' && <>
+      <section aria-label="Tổng quan lớp học" className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <div className="rounded-3xl border border-emerald-100 bg-white/80 p-4 shadow-sm backdrop-blur-md sm:p-5"><div className="flex items-center justify-between gap-2"><span className="text-xs font-bold text-slate-600 sm:text-sm">Sĩ số lớp</span><span className="grid h-9 w-9 place-items-center rounded-full bg-emerald-100 text-emerald-700"><Users className="h-4 w-4" /></span></div><p className="mt-2 text-3xl font-extrabold text-emerald-900">{students.length}</p><p className="mt-1 text-xs text-slate-500">học sinh trong lớp</p></div>
+        <div className="rounded-3xl border border-sky-100 bg-white/80 p-4 shadow-sm backdrop-blur-md sm:p-5"><div className="flex items-center justify-between gap-2"><span className="text-xs font-bold text-slate-600 sm:text-sm">Buổi học đã lên lịch</span><span className="grid h-9 w-9 place-items-center rounded-full bg-sky-100 text-sky-700"><CalendarDays className="h-4 w-4" /></span></div><p className="mt-2 text-3xl font-extrabold text-sky-700">{sessions.length}</p><p className="mt-1 text-xs text-slate-500">buổi học của lớp</p></div>
+        <div className="rounded-3xl border border-amber-100 bg-white/80 p-4 shadow-sm backdrop-blur-md sm:p-5"><div className="flex items-center justify-between gap-2"><span className="text-xs font-bold text-slate-600 sm:text-sm">Tài liệu lớp</span><span className="grid h-9 w-9 place-items-center rounded-full bg-amber-100 text-amber-700"><FileText className="h-4 w-4" /></span></div><p className="mt-2 text-3xl font-extrabold text-amber-700">{lessons.length}</p><p className="mt-1 text-xs text-slate-500">{classData.lessons_unlocked ? 'Đang chia sẻ với học sinh' : 'Đang khóa với học sinh'}</p></div>
+        <div className="rounded-3xl border border-rose-100 bg-white/80 p-4 shadow-sm backdrop-blur-md sm:p-5"><div className="flex items-center justify-between gap-2"><span className="text-xs font-bold text-slate-600 sm:text-sm">Học phí mỗi buổi</span><span className="grid h-9 w-9 place-items-center rounded-full bg-rose-100 text-rose-700"><Wallet className="h-4 w-4" /></span></div><p className="mt-2 text-2xl font-extrabold text-rose-700">{Number(classData.fee_per_session).toLocaleString('vi-VN')}<span className="ml-1 text-sm">đ</span></p><p className="mt-1 text-xs text-slate-500">mức học phí của lớp</p></div>
+      </section>
+
+      <section className="grid gap-4 xl:grid-cols-[1.6fr_1fr]">
+        <div className="rounded-3xl border border-emerald-100 bg-white/80 p-5 shadow-sm backdrop-blur-md">
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <div><h2 className="font-bold text-slate-800">Buổi học gần đây</h2><p className="mt-1 text-xs text-slate-500">Danh sách buổi học đã lên lịch</p></div>
+            <button type="button" onClick={() => setActiveView('sessions')} className="shrink-0 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100">Quản lý buổi học</button>
+          </div>
+          {sessions.length ? <div className="divide-y divide-emerald-50">{sessions.slice(0, 4).map((session) => <div key={session.id} className="flex items-center justify-between gap-3 py-3"><div className="min-w-0"><p className="truncate text-sm font-semibold text-slate-700">{session.title}</p><p className="mt-1 text-xs text-slate-500">{session.session_date}</p></div><button type="button" onClick={() => { setActiveView('sessions'); handleOpenAttendance(session.id) }} className="shrink-0 rounded-full border border-emerald-100 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-50">Điểm danh</button></div>)}</div> : <div className="rounded-2xl border border-dashed border-emerald-200 bg-emerald-50/50 p-6 text-center text-sm text-slate-500">Lớp chưa có buổi học nào.</div>}
         </div>
-      )}
+        <div className="rounded-3xl border border-sky-100 bg-white/80 p-5 shadow-sm backdrop-blur-md">
+          <div className="mb-4 flex items-center justify-between gap-3"><div><h2 className="font-bold text-slate-800">Tài liệu lớp học</h2><p className="mt-1 text-xs text-slate-500">{lessons.length} tài liệu · {classData.lessons_unlocked ? 'Đang chia sẻ' : 'Đang khóa'}</p></div><button type="button" onClick={() => setActiveView('sessions')} className="shrink-0 rounded-full bg-sky-50 px-3 py-1.5 text-xs font-bold text-sky-800 hover:bg-sky-100">Mở tài liệu</button></div>
+          {lessons.length ? <ul className="space-y-2">{lessons.slice(0, 4).map((lesson) => <li key={lesson.id} className="truncate rounded-2xl bg-sky-50/70 px-3 py-2.5 text-sm font-medium text-slate-700">{lesson.title}</li>)}</ul> : <div className="rounded-2xl border border-dashed border-sky-200 bg-sky-50/50 p-6 text-center text-sm text-slate-500">Chưa có tài liệu được thêm vào lớp.</div>}
+        </div>
+      </section>
+      </>}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 space-y-6">
-          <div id="lesson-materials" className="bg-white p-5 rounded-xl border shadow-sm space-y-4">
+      {activeView !== 'overview' && <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
+        {activeView === 'sessions' && <div className="space-y-6 xl:col-span-2">
+          <div className="rounded-3xl border border-emerald-100 bg-white/80 p-5 shadow-sm backdrop-blur-md">
+            <p className="text-xs font-bold uppercase tracking-[0.16em] text-emerald-700">Không gian lớp học</p>
+            <h2 className="mt-1 text-xl font-extrabold text-slate-800">Buổi học &amp; Giáo trình</h2>
+            <p className="mt-1 text-sm text-slate-500">Quản lý lịch học, giáo trình mẫu và tài liệu dành cho lớp này.</p>
+          </div>
+          <div id="lesson-materials" className="space-y-4 rounded-3xl border border-emerald-100 bg-white/80 p-5 shadow-sm backdrop-blur-md">
             <div className="flex items-center justify-between gap-4">
               <div>
                 <h2 className="font-bold text-slate-800 text-lg">Mở khóa bài giảng</h2>
                 <p className="text-sm text-slate-500">
-                  Học sinh trong lớp {classData.lessons_unlocked ? 'đang xem được' : 'chưa xem được'} tài liệu.
+                  Tài liệu dùng chung của lớp {classData.lessons_unlocked ? 'đang hiển thị với học sinh' : 'đang bị khóa'}.
                 </p>
               </div>
               <button
@@ -440,7 +650,7 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
             </div>
           </div>
 
-          <div className="bg-white p-5 rounded-xl border shadow-sm space-y-4">
+          <div id="settings" className="space-y-4 rounded-3xl border border-emerald-100 bg-white/80 p-5 shadow-sm backdrop-blur-md">
             <h2 className="font-bold text-slate-800 text-lg">Hình thức học</h2>
             <form onSubmit={handleSaveClassSettings} className="space-y-3">
               <div className="flex flex-wrap gap-3">
@@ -484,14 +694,14 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
             </form>
           </div>
 
-          <div className="bg-white p-5 rounded-xl border shadow-sm space-y-4">
+          <div id="materials" className="space-y-4 rounded-3xl border border-emerald-100 bg-white/80 p-5 shadow-sm backdrop-blur-md">
             <div>
               <h2 className="font-bold text-slate-800 text-lg">Tài liệu và bài giảng</h2>
               <p className="text-sm text-slate-500">
-                Tài liệu chỉ thuộc lớp này, tối đa 25 MB mỗi tệp.
+                Thêm liên kết Google Drive để học sinh truy cập tài liệu của lớp.
               </p>
             </div>
-            <form onSubmit={handleUploadLesson} className="space-y-3">
+            <form onSubmit={handleSaveLessonLink} className="space-y-3">
               <input
                 type="text"
                 value={lessonTitle}
@@ -500,18 +710,22 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
                 className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm"
               />
               <input
-                ref={fileInputRef}
-                type="file"
+                type="url"
                 required
-                onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
-                className="w-full text-sm text-slate-600 file:mr-3 file:px-3 file:py-2 file:border file:rounded-lg file:bg-slate-50"
+                value={lessonDriveUrl}
+                onChange={(e) => setLessonDriveUrl(e.target.value)}
+                placeholder="https://drive.google.com/... hoặc https://docs.google.com/..."
+                className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm"
               />
+              <p className="text-xs text-slate-500">
+                Hãy cấp quyền truy cập phù hợp trên Google Drive để học sinh mở được tài liệu.
+              </p>
               <button
                 type="submit"
-                disabled={uploadingLesson || !selectedFile}
+                disabled={savingLesson || !lessonDriveUrl.trim()}
                 className="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 transition disabled:opacity-50"
               >
-                {uploadingLesson ? 'Đang tải lên...' : 'Tải tài liệu lên'}
+                {savingLesson ? 'Đang lưu...' : 'Thêm liên kết tài liệu'}
               </button>
             </form>
             {lessons.length === 0 ? (
@@ -522,8 +736,14 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
                   <li key={lesson.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                     <div className="min-w-0">
                       <p className="font-medium text-slate-800 break-words">{lesson.title}</p>
+                      {lesson.session_id && (
+                        <p className="text-xs font-medium text-violet-700">
+                          Buổi học: {sessions.find((session) => session.id === lesson.session_id)?.title || 'Buổi học trong giáo trình'}
+                          {lesson.material_type === 'homework' ? ' · Bài tập về nhà' : ' · Tài liệu'}
+                        </p>
+                      )}
                       <p className="text-xs text-slate-500">
-                        {lesson.file_name} · {(lesson.file_size / (1024 * 1024)).toFixed(1)} MB
+                        {lesson.drive_url ? 'Google Drive' : `${lesson.file_name || 'Tài liệu đã tải lên'}${lesson.file_size ? ` · ${(lesson.file_size / (1024 * 1024)).toFixed(1)} MB` : ''}`}
                       </p>
                     </div>
                     <div className="flex gap-2">
@@ -533,7 +753,9 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
                         disabled={downloadingLessonId === lesson.id}
                         className="px-3 py-1.5 border text-sm rounded-lg hover:bg-slate-50 disabled:opacity-50"
                       >
-                        {downloadingLessonId === lesson.id ? 'Đang tải...' : 'Tải xuống'}
+                        {downloadingLessonId === lesson.id
+                          ? 'Đang tải...'
+                          : lesson.drive_url ? 'Mở Google Drive' : 'Tải xuống'}
                       </button>
                       <button
                         type="button"
@@ -550,7 +772,62 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
             )}
           </div>
 
-          <div className="bg-white p-5 rounded-xl border shadow-sm space-y-4">
+          <div id="curriculum" className="space-y-4 rounded-3xl border border-emerald-100 bg-white/80 p-5 shadow-sm backdrop-blur-md">
+            <div>
+              <h2 className="font-bold text-slate-800 text-lg">Áp dụng giáo trình mẫu</h2>
+              <p className="text-sm text-slate-500">
+                Tạo các buổi học theo thứ tự, cách nhau một tuần và sao chép link tài liệu vào lớp.
+              </p>
+            </div>
+            {curricula.length === 0 ? (
+              <p className="text-sm text-slate-500">Chưa có giáo trình mẫu. Hãy tạo giáo trình trước.</p>
+            ) : curricula.every((curriculum) => appliedCurriculumIds.includes(curriculum.id)) ? (
+              <p className="text-sm text-slate-500">Tất cả giáo trình hiện có đã được áp dụng cho lớp này.</p>
+            ) : (
+              <form onSubmit={handleApplyCurriculum} className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                <select
+                  required
+                  value={selectedCurriculumId}
+                  onChange={(event) => setSelectedCurriculumId(event.target.value)}
+                  className="rounded-lg border px-3 py-2 text-sm"
+                  aria-label="Chọn giáo trình mẫu"
+                >
+                  {curricula.filter((curriculum) => !appliedCurriculumIds.includes(curriculum.id)).map((curriculum) => (
+                    <option key={curriculum.id} value={curriculum.id}>
+                      {curriculum.title}{curriculum.grade_level ? ` · Khối ${curriculum.grade_level}` : ''}
+                    </option>
+                  ))}
+                </select>
+                <label className="space-y-1 text-xs font-medium text-slate-600">
+                  Ngày bắt đầu
+                  <input
+                    type="date"
+                    required
+                    value={curriculumStartDate}
+                    onChange={(event) => setCurriculumStartDate(event.target.value)}
+                    className="block w-full rounded-lg border px-3 py-2 text-sm"
+                  />
+                </label>
+                <button
+                  type="submit"
+                  disabled={applyingCurriculum || !selectedCurriculumId}
+                  className="self-end rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700 disabled:opacity-50"
+                >
+                  {applyingCurriculum ? 'Đang áp dụng...' : 'Áp dụng giáo trình'}
+                </button>
+              </form>
+            )}
+            {appliedCurriculumIds.length > 0 && (
+              <p className="text-xs text-slate-500">
+                Đã áp dụng: {curricula
+                  .filter((curriculum) => appliedCurriculumIds.includes(curriculum.id))
+                  .map((curriculum) => curriculum.title)
+                  .join(', ')}
+              </p>
+            )}
+          </div>
+
+          <div id="session-management" className="space-y-4 rounded-3xl border border-emerald-100 bg-white/80 p-5 shadow-sm backdrop-blur-md">
             <h2 className="font-bold text-slate-800 text-lg">Tạo buổi học mới</h2>
             <form onSubmit={handleCreateSession} className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <input
@@ -578,7 +855,7 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
             </form>
           </div>
 
-          <div className="bg-white p-5 rounded-xl border shadow-sm space-y-4">
+          <div id="sessions" className="space-y-4 rounded-3xl border border-emerald-100 bg-white/80 p-5 shadow-sm backdrop-blur-md">
             <h2 className="font-bold text-slate-800 text-lg">Lịch sử các buổi học ({sessions.length})</h2>
             {sessions.length === 0 ? (
               <p className="text-sm text-slate-500 py-4 text-center">Chưa có buổi học nào được tạo.</p>
@@ -612,11 +889,11 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
               </div>
             )}
           </div>
-        </div>
+        </div>}
 
-        <div className="space-y-6">
+        <div className={activeView === 'students' ? 'xl:col-span-3' : 'space-y-6'}>
           {activeSessionId ? (
-            <div className="bg-white p-5 rounded-xl border-2 border-green-500 shadow-md space-y-4">
+            <div id="attendance" className="space-y-4 rounded-3xl border border-emerald-200 bg-white/85 p-5 shadow-sm backdrop-blur-md">
               <div className="flex justify-between items-center">
                 <h2 className="font-bold text-slate-800 text-lg">Điểm danh buổi học</h2>
                 <button
@@ -669,8 +946,8 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
                 {savingAttendance ? 'Đang lưu...' : 'Lưu kết quả điểm danh'}
               </button>
             </div>
-          ) : (
-            <div className="bg-white p-5 rounded-xl border shadow-sm space-y-4">
+          ) : activeView === 'students' ? (
+            <div id="students" className="space-y-4 rounded-3xl border border-emerald-100 bg-white/80 p-5 shadow-sm backdrop-blur-md">
               <h2 className="font-bold text-slate-800 text-lg">
                 Học sinh trong lớp ({students.length})
               </h2>
@@ -679,22 +956,115 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
               ) : (
                 <div className="space-y-2 max-h-96 overflow-y-auto">
                   {students.map((std, idx) => (
-                    <div key={std.id} className="p-2.5 border rounded-lg flex items-center gap-3">
-                      <div className="w-7 h-7 rounded-full bg-blue-100 text-blue-700 font-bold text-xs flex items-center justify-center">
-                        {idx + 1}
+                    <div key={std.id} className="space-y-3 rounded-lg border p-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-700">
+                            {idx + 1}
+                          </div>
+                          <div className="truncate">
+                            <p className="truncate text-sm font-medium text-slate-800">{std.full_name}</p>
+                            <p className="truncate text-xs text-slate-400">{std.email}</p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setActiveLogStudentId((current) => current === std.id ? null : std.id)}
+                          className="shrink-0 rounded-md border border-blue-200 px-2.5 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50"
+                        >
+                          {activeLogStudentId === std.id ? 'Đóng' : 'Ghi nhật ký'}
+                        </button>
                       </div>
-                      <div className="truncate">
-                        <p className="font-medium text-slate-800 text-sm truncate">{std.full_name}</p>
-                        <p className="text-xs text-slate-400 truncate">{std.email}</p>
-                      </div>
+
+                      {studentLogs.filter((log) => log.student_id === std.id).length > 0 && (
+                        <ul className="space-y-2 border-t pt-3">
+                          {studentLogs
+                            .filter((log) => log.student_id === std.id)
+                            .map((log) => (
+                              <li key={log.id} className="rounded-md bg-slate-50 p-2.5 text-xs">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="font-semibold text-slate-800">
+                                    {log.log_type === 'violation' ? 'Vi phạm' : log.log_type === 'praise' ? 'Khen thưởng' : 'Nhắc nhở'}: {log.title}
+                                  </span>
+                                  <span className="text-slate-500">
+                                    {new Date(log.created_at).toLocaleDateString('vi-VN')}
+                                  </span>
+                                </div>
+                                {log.description && <p className="mt-1 whitespace-pre-wrap text-slate-600">{log.description}</p>}
+                                {log.points_deducted > 0 && (
+                                  <p className="mt-1 font-medium text-red-700">Trừ {log.points_deducted} điểm</p>
+                                )}
+                              </li>
+                            ))}
+                        </ul>
+                      )}
+
+                      {activeLogStudentId === std.id && (
+                        <form onSubmit={handleCreateStudentLog} className="space-y-3 border-t pt-3">
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <label className="space-y-1 text-xs font-medium text-slate-700">
+                              Loại nhật ký
+                              <select
+                                value={logType}
+                                onChange={(event) => setLogType(event.target.value as StudentLog['log_type'])}
+                                className="w-full rounded-md border px-2.5 py-2 text-sm"
+                              >
+                                <option value="violation">Lỗi / Vi phạm</option>
+                                <option value="praise">Khen thưởng</option>
+                                <option value="note">Nhắc nhở</option>
+                              </select>
+                            </label>
+                            {logType === 'violation' && (
+                              <label className="space-y-1 text-xs font-medium text-slate-700">
+                                Điểm trừ
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="1"
+                                  value={logPoints}
+                                  onChange={(event) => setLogPoints(event.target.value)}
+                                  className="w-full rounded-md border px-2.5 py-2 text-sm"
+                                />
+                              </label>
+                            )}
+                          </div>
+                          <input
+                            required
+                            value={logTitle}
+                            onChange={(event) => setLogTitle(event.target.value)}
+                            placeholder="Tiêu đề ghi nhận"
+                            className="w-full rounded-md border px-2.5 py-2 text-sm"
+                          />
+                          <textarea
+                            rows={2}
+                            value={logDescription}
+                            onChange={(event) => setLogDescription(event.target.value)}
+                            placeholder="Mô tả thêm (không bắt buộc)"
+                            className="w-full rounded-md border px-2.5 py-2 text-sm"
+                          />
+                          <button
+                            type="submit"
+                            disabled={savingLog}
+                            className="rounded-md bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                          >
+                            {savingLog ? 'Đang lưu...' : 'Lưu nhật ký'}
+                          </button>
+                        </form>
+                      )}
                     </div>
                   ))}
                 </div>
               )}
             </div>
+          ) : (
+            <div className="rounded-3xl border border-emerald-100 bg-white/80 p-6 text-center shadow-sm backdrop-blur-md">
+              <CalendarDays className="mx-auto h-9 w-9 rounded-full bg-emerald-50 p-2 text-emerald-700" />
+              <h2 className="mt-3 font-bold text-slate-800">Chọn một buổi học để điểm danh</h2>
+              <p className="mt-1 text-sm text-slate-500">Mở điểm danh trực tiếp từ danh sách buổi học bên cạnh.</p>
+            </div>
           )}
         </div>
-      </div>
+      </div>}
     </div>
   )
 }

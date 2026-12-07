@@ -1,33 +1,36 @@
 'use client'
 
 import { useState } from 'react'
-import { useRouter } from 'next/navigation'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import { ArrowRight, Eye, EyeOff, Flower2, Heart, LockKeyhole, UserRound } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+import {
+  BotanicalDecor,
+  CardBotanical,
+  CurtainHeader,
+  FloatingPetals,
+  HangingDecor,
+} from './decorations'
 
 export default function LoginPage() {
   const router = useRouter()
   const supabase = createClient()
-
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const handleLogin = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
     setLoading(true)
     setError(null)
 
     try {
-      const { data, error: loginError } = await supabase.auth.signInWithPassword({
-        email,
-        password,
-      })
-
+      const { data, error: loginError } = await supabase.auth.signInWithPassword({ email, password })
       if (loginError) throw loginError
 
-      // Lấy role từ bảng profiles
       const { data: profile } = await supabase
         .from('profiles')
         .select('role')
@@ -35,72 +38,125 @@ export default function LoginPage() {
         .single()
 
       const userRole = profile?.role || data.user.user_metadata?.role
-
-      if (userRole === 'admin' || userRole === 'tutor') {
-        router.push('/gs/dashboard')
-      } else {
-        router.push('/hs/trang-chu')
-      }
-    } catch (err: any) {
-      setError('Email hoặc mật khẩu không chính xác')
+      router.push(userRole === 'admin' || userRole === 'tutor' ? '/gs/dashboard' : '/hs/trang-chu')
+    } catch {
+      setError('Email hoặc mật khẩu không chính xác. Vui lòng thử lại nhé.')
     } finally {
       setLoading(false)
     }
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 p-4">
-      <div className="max-w-md w-full bg-white p-8 rounded-xl shadow-md border space-y-6">
-        <div className="text-center">
-          <h2 className="text-2xl font-bold text-slate-800">Đăng nhập</h2>
-          <p className="text-sm text-slate-500 mt-1">Hệ thống Quản lý Lớp học Gia sư</p>
-        </div>
-
-        {error && (
-          <div className="p-3 bg-red-50 text-red-600 text-sm rounded-lg border border-red-200">
-            {error}
-          </div>
-        )}
-
-        <form onSubmit={handleLogin} className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Email</label>
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Mật khẩu</label>
-            <input
-              type="password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-            />
-          </div>
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full py-2.5 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 transition disabled:opacity-50"
-          >
-            {loading ? 'Đang xử lý...' : 'Đăng nhập'}
-          </button>
-        </form>
-
-        <p className="text-xs text-center text-slate-500">
-          Chưa có tài khoản?{' '}
-          <Link href="/dang-ky" className="text-blue-600 font-medium hover:underline">
-            Đăng ký ngay
-          </Link>
-        </p>
+    <main className="scene-root">
+      <div className="scene-glow-orbs" aria-hidden="true">
+        <span className="scene-orb scene-orb-sky" />
+        <span className="scene-orb scene-orb-rose" />
+        <span className="scene-orb scene-orb-green" />
       </div>
-    </div>
+
+      <FloatingPetals />
+      <CurtainHeader />
+      <HangingDecor />
+      <BotanicalDecor />
+
+      <section className="scene-main" aria-label="Đăng nhập Cửa Sổ Tri Thức">
+        <div className="scene-card">
+          <div className="scene-card-glow" aria-hidden="true" />
+          <CardBotanical />
+
+          <div className="scene-grid">
+            <div className="scene-welcome">
+              <div className="scene-eyebrow">
+                <span>Cổng bước vào lớp học</span>
+              </div>
+
+              <div className="scene-title">
+                <h1>Đăng Nhập</h1>
+                <p className="scene-title-sage">để vào</p>
+                <p className="scene-title-rose">học nào</p>
+              </div>
+
+              <p className="scene-description">
+                Mở ra khung cửa sổ tri thức ngập tràn hương hoa và những bài học bổ ích mỗi ngày.
+              </p>
+
+              <div className="scene-feature-pill">
+                <Heart size={16} fill="currentColor" aria-hidden="true" />
+                <span>Khu vườn yên ả của bạn</span>
+              </div>
+            </div>
+
+            <div className="scene-form-column">
+              <form className="scene-form" onSubmit={handleLogin}>
+                {error && <div className="scene-error" role="alert">{error}</div>}
+
+                <div className="scene-field">
+                  <label className="scene-user-label" htmlFor="email">
+                    <span>Tài khoản</span>
+                    <i>người dùng</i>
+                  </label>
+                  <div className="scene-input-wrap">
+                    <UserRound className="scene-input-icon" size={19} aria-hidden="true" />
+                    <input
+                      id="email"
+                      name="email"
+                      type="email"
+                      autoComplete="email"
+                      required
+                      value={email}
+                      onChange={(event) => setEmail(event.target.value)}
+                      placeholder="Nhập email của bạn..."
+                    />
+                  </div>
+                </div>
+
+                <div className="scene-field">
+                  <div className="scene-label-row">
+                    <label htmlFor="password">Mật khẩu</label>
+                  </div>
+                  <div className="scene-password-wrap">
+                    <LockKeyhole className="scene-input-icon" size={19} aria-hidden="true" />
+                    <input
+                      id="password"
+                      name="password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="current-password"
+                      required
+                      value={password}
+                      onChange={(event) => setPassword(event.target.value)}
+                      placeholder="••••••••"
+                    />
+                    <button
+                      className="scene-eye"
+                      type="button"
+                      onClick={() => setShowPassword((visible) => !visible)}
+                      aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                    >
+                      {showPassword ? <EyeOff size={19} /> : <Eye size={19} />}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="scene-actions">
+                  <button className="scene-submit" type="submit" disabled={loading}>
+                    <span>{loading ? 'Đang đăng nhập...' : 'ĐĂNG NHẬP'}</span>
+                    {!loading && <ArrowRight size={19} aria-hidden="true" />}
+                  </button>
+                  <Link className="scene-register" href="/dang-ky">
+                    <Flower2 size={16} fill="currentColor" aria-hidden="true" />
+                    <span>Đăng ký tài khoản</span>
+                  </Link>
+                </div>
+              </form>
+            </div>
+          </div>
+
+          <div className="scene-footer">
+            <span><i /> Không gian học tập ấm áp</span>
+            <span className="scene-footer-brand">Cửa Sổ Tri Thức</span>
+          </div>
+        </div>
+      </section>
+    </main>
   )
 }

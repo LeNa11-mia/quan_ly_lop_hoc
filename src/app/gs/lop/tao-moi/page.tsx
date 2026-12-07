@@ -1,15 +1,45 @@
 'use client'
 
-import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import { useEffect, useMemo, useState } from 'react'
+import { ArrowLeft, BookOpen, CalendarDays, Info, Video } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+
+interface CurriculumOption {
+  id: string
+  title: string
+  grade_level: number | null
+}
 
 interface ClassForm {
   name: string
   grade: string
   feePerSession: string
+  deliveryMode: 'online' | 'offline'
   meetLink: string
+  showOfflineMeet: boolean
+  startDate: string
+  startTime: string
+  weekdays: number[]
+  curriculumId: string
+}
+
+const weekDays = [
+  { value: 1, label: 'Thứ Hai' },
+  { value: 2, label: 'Thứ Ba' },
+  { value: 3, label: 'Thứ Tư' },
+  { value: 4, label: 'Thứ Năm' },
+  { value: 5, label: 'Thứ Sáu' },
+  { value: 6, label: 'Thứ Bảy' },
+  { value: 7, label: 'Chủ Nhật' },
+]
+
+function getLocalDateString(date: Date) {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
 }
 
 function generateInviteCode(className: string) {
@@ -19,28 +49,100 @@ function generateInviteCode(className: string) {
     .replace(/[^a-zA-Z0-9]/g, '')
     .toUpperCase()
     .slice(0, 6) || 'CLASS'
-
   const suffix = crypto.randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase()
   return `${prefix}-${suffix}`
 }
 
+function buildSessionDates(startDate: string, weekdays: number[]) {
+  const dates: string[] = []
+  const date = new Date(`${startDate}T12:00:00`)
+  const selectedDays = new Set(weekdays)
+
+  while (dates.length < 26) {
+    if (selectedDays.has(date.getDay() === 0 ? 7 : date.getDay())) {
+      dates.push(getLocalDateString(date))
+    }
+    date.setDate(date.getDate() + 1)
+  }
+  return dates
+}
+
+function getErrorMessage(error: unknown) {
+  if (error instanceof Error) return error.message
+  if (typeof error === 'object' && error !== null && 'message' in error) {
+    return String(error.message)
+  }
+  return String(error)
+}
+
 export default function CreateClassPage() {
   const router = useRouter()
-  const supabase = createClient()
+  const supabase = useMemo(() => createClient(), [])
   const [form, setForm] = useState<ClassForm>({
     name: '',
-    grade: '',
+    grade: '7',
     feePerSession: '150000',
+    deliveryMode: 'online',
     meetLink: '',
+    showOfflineMeet: false,
+    startDate: '',
+    startTime: '19:00',
+    weekdays: [2, 4],
+    curriculumId: '',
   })
+  const [curricula, setCurricula] = useState<CurriculumOption[]>([])
+  const [loadingCurricula, setLoadingCurricula] = useState(true)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [createdClassId, setCreatedClassId] = useState<string | null>(null)
 
-  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
+  useEffect(() => {
+    const now = new Date()
+    const startDate = getLocalDateString(now)
+    const dateTimeout = window.setTimeout(() => setForm((current) => ({ ...current, startDate })), 0)
+
+    let cancelled = false
+    const loadCurricula = async () => {
+      try {
+        const { data, error: curriculaError } = await supabase
+          .from('curricula')
+          .select('id, title, grade_level')
+          .order('title', { ascending: true })
+        if (curriculaError) throw curriculaError
+        if (!cancelled) setCurricula((data ?? []) as CurriculumOption[])
+      } catch (loadError) {
+        if (!cancelled) setError(`Không thể tải giáo trình mẫu: ${getErrorMessage(loadError)}`)
+      } finally {
+        if (!cancelled) setLoadingCurricula(false)
+      }
+    }
+    void loadCurricula()
+    return () => {
+      window.clearTimeout(dateTimeout)
+      cancelled = true
+    }
+  }, [supabase])
+
+  const scheduleDates = useMemo(() => {
+    if (!form.startDate || form.weekdays.length === 0) return []
+    return buildSessionDates(form.startDate, form.weekdays)
+  }, [form.startDate, form.weekdays])
+
+  const selectedCurriculum = curricula.find((curriculum) => curriculum.id === form.curriculumId)
+
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!form.weekdays.length) {
+      setError('Chọn ít nhất một ngày học trong tuần.')
+      return
+    }
+    if (scheduleDates.length === 0) {
+      setError('Không có buổi học nào trong khoảng ngày đã chọn.')
+      return
+    }
+
     setLoading(true)
     setError(null)
-
     try {
       const { data: userData, error: userError } = await supabase.auth.getUser()
       if (userError) throw userError
@@ -51,11 +153,12 @@ export default function CreateClassPage() {
         .insert({
           tutor_id: userData.user.id,
           name: form.name.trim(),
-          grade: form.grade.trim(),
+          grade: form.grade,
           fee_per_session: Number(form.feePerSession),
           fee_type: 'Theo buổi có mặt',
-          start_date: new Date().toISOString().slice(0, 10),
-          is_online: true,
+          start_date: form.startDate,
+          is_online: form.deliveryMode === 'online',
+          delivery_mode: form.deliveryMode,
           meet_link: form.meetLink.trim() || null,
           invite_code: generateInviteCode(form.name),
         })
@@ -64,106 +167,184 @@ export default function CreateClassPage() {
 
       if (insertError) throw insertError
       if (!createdClass) throw new Error('Lớp chưa được tạo. Vui lòng thử lại.')
+      setCreatedClassId(createdClass.id)
+
+      if (form.curriculumId) {
+        const { error: applyError } = await supabase.rpc('apply_curriculum_to_class_schedule', {
+          p_class_id: createdClass.id,
+          p_curriculum_id: form.curriculumId,
+          p_start_date: form.startDate,
+          p_weekdays: form.weekdays,
+          p_start_time: form.startTime,
+        })
+        if (applyError) {
+          throw new Error(`Lớp đã được tạo nhưng chưa áp dụng được giáo trình. ${applyError.message}`)
+        }
+      } else {
+        const sessions = scheduleDates.map((sessionDate, index) => ({
+          class_id: createdClass.id,
+          title: `Buổi ${index + 1}`,
+          session_date: sessionDate,
+          start_time: form.startTime,
+        }))
+        const { error: sessionsError } = await supabase.from('sessions').insert(sessions)
+        if (sessionsError) {
+          throw new Error(`Lớp đã được tạo nhưng chưa tạo được lịch buổi học. ${sessionsError.message}`)
+        }
+      }
 
       router.push(`/gs/lop/${createdClass.id}`)
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Lỗi không xác định'
-      setError(`Không thể tạo lớp: ${message}`)
+    } catch (submitError) {
+      setError(`Không thể hoàn tất tạo lớp: ${getErrorMessage(submitError)}`)
     } finally {
       setLoading(false)
     }
   }
 
-  return (
-    <div className="max-w-2xl mx-auto p-4 space-y-6">
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-800">Tạo lớp học mới</h1>
-          <p className="text-sm text-slate-500">Điền thông tin lớp để bắt đầu quản lý học sinh.</p>
-        </div>
-        <Link href="/gs/lop" className="shrink-0 text-sm text-slate-600 hover:text-slate-900 underline">
-          ← Danh sách lớp
-        </Link>
-      </div>
+  const toggleWeekday = (weekday: number) => {
+    setForm((current) => ({
+      ...current,
+      weekdays: current.weekdays.includes(weekday)
+        ? current.weekdays.filter((day) => day !== weekday)
+        : [...current.weekdays, weekday].sort((a, b) => a - b),
+    }))
+  }
 
-      {error && (
-        <div role="alert" className="p-3 bg-red-50 text-red-700 text-sm rounded-lg border border-red-200">
-          {error}
+  return (
+    <div className="mx-auto max-w-6xl space-y-5">
+      <header className="flex items-start gap-3">
+        <Link href="/gs/lop" aria-label="Quay lại danh sách lớp" className="mt-1 rounded-md p-1 text-slate-500 hover:bg-slate-100">
+          <ArrowLeft className="h-5 w-5" />
+        </Link>
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Tạo lớp mới</h1>
+          <p className="mt-1 text-sm text-slate-500">Điền thông tin cơ bản và lịch học. Có thể chỉnh sửa sau.</p>
         </div>
+      </header>
+
+      {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
+      {createdClassId && (
+        <Link href={`/gs/lop/${createdClassId}`} className="inline-flex items-center gap-2 rounded-lg bg-blue-50 px-4 py-3 text-sm font-semibold text-blue-800">
+          Lớp đã được tạo. Mở trang lớp để tiếp tục <ArrowLeft className="h-4 w-4 rotate-180" />
+        </Link>
       )}
 
-      <form onSubmit={handleSubmit} className="bg-white p-6 rounded-xl border shadow-sm space-y-4">
-        <div>
-          <label htmlFor="class-name" className="block text-sm font-medium text-slate-700 mb-1">
-            Tên lớp học
-          </label>
-          <input
-            id="class-name"
-            type="text"
-            required
-            maxLength={100}
-            value={form.name}
-            onChange={(e) => setForm((current) => ({ ...current, name: e.target.value }))}
-            placeholder="Ví dụ: Toán 7A"
-            className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-          />
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label htmlFor="class-grade" className="block text-sm font-medium text-slate-700 mb-1">
-              Khối / Lớp
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(270px,0.8fr)]">
+        <form onSubmit={handleSubmit} className="space-y-5 rounded-xl border bg-white p-4 shadow-sm sm:p-6">
+          <div className="space-y-4">
+            <label className="block space-y-1.5 text-xs font-semibold text-slate-600">
+              Tên lớp
+              <input required maxLength={100} value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} placeholder="Ví dụ: Toán 7A" className="w-full rounded-lg border px-3 py-2.5 text-sm font-normal text-slate-800 outline-none focus:ring-2 focus:ring-blue-500" />
             </label>
-            <input
-              id="class-grade"
-              type="text"
-              required
-              maxLength={50}
-              value={form.grade}
-              onChange={(e) => setForm((current) => ({ ...current, grade: e.target.value }))}
-              placeholder="Ví dụ: Lớp 7"
-              className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-            />
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="space-y-1.5 text-xs font-semibold text-slate-600">
+                Khối
+                <select value={form.grade} onChange={(event) => setForm((current) => ({ ...current, grade: event.target.value }))} className="w-full rounded-lg border bg-white px-3 py-2.5 text-sm font-normal text-slate-800">
+                  {Array.from({ length: 12 }, (_, index) => String(index + 1)).map((grade) => <option key={grade} value={grade}>Lớp {grade}</option>)}
+                </select>
+              </label>
+              <label className="space-y-1.5 text-xs font-semibold text-slate-600">
+                Giáo trình mẫu (không bắt buộc)
+                <select value={form.curriculumId} onChange={(event) => setForm((current) => ({ ...current, curriculumId: event.target.value }))} disabled={loadingCurricula} className="w-full rounded-lg border bg-white px-3 py-2.5 text-sm font-normal text-slate-800 disabled:bg-slate-50">
+                  <option value="">{loadingCurricula ? 'Đang tải giáo trình...' : 'Không áp dụng giáo trình'}</option>
+                  {curricula.map((curriculum) => <option key={curriculum.id} value={curriculum.id}>{curriculum.title}{curriculum.grade_level ? ` · Khối ${curriculum.grade_level}` : ''}</option>)}
+                </select>
+              </label>
+            </div>
           </div>
-          <div>
-            <label htmlFor="class-fee" className="block text-sm font-medium text-slate-700 mb-1">
-              Học phí / buổi (đ)
+
+          <section className="space-y-3">
+            <h2 className="text-sm font-bold text-slate-800">Hình thức dạy</h2>
+            <div className="grid grid-cols-2 rounded-lg bg-slate-100 p-1">
+              {(['online', 'offline'] as const).map((mode) => (
+                <button key={mode} type="button" onClick={() => setForm((current) => ({ ...current, deliveryMode: mode }))} aria-pressed={form.deliveryMode === mode} className={`rounded-md px-3 py-2 text-sm font-semibold transition ${form.deliveryMode === mode ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>
+                  {mode === 'online' ? 'Online' : 'Offline'}
+                </button>
+              ))}
+            </div>
+            {(form.deliveryMode === 'online' || form.showOfflineMeet) && (
+              <label className="block space-y-1.5 text-xs font-semibold text-slate-600">
+                Link Google Meet {form.deliveryMode === 'offline' && <span className="font-normal">(tùy chọn)</span>}
+                <div className="relative">
+                  <Video className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <input type="url" value={form.meetLink} onChange={(event) => setForm((current) => ({ ...current, meetLink: event.target.value }))} placeholder="https://meet.google.com/... (có thể thêm sau)" className="w-full rounded-lg border py-2.5 pl-9 pr-3 text-sm font-normal text-slate-800 outline-none focus:ring-2 focus:ring-blue-500" />
+                </div>
+              </label>
+            )}
+            {form.deliveryMode === 'offline' && (
+              <label className="flex cursor-pointer items-start gap-2 text-xs text-slate-600">
+                <input type="checkbox" checked={form.showOfflineMeet} onChange={(event) => setForm((current) => ({ ...current, showOfflineMeet: event.target.checked, meetLink: event.target.checked ? current.meetLink : '' }))} className="mt-0.5 accent-blue-600" />
+                Hiện link Meet cho học sinh khi lớp học offline
+              </label>
+            )}
+          </section>
+
+          <section className="space-y-3">
+            <div>
+              <h2 className="text-sm font-bold text-slate-800">Lịch học hằng tuần</h2>
+              <p className="mt-1 text-xs text-slate-500">Chọn ngày học và giờ bắt đầu. Lịch thường tạo tối đa 26 buổi; nếu áp dụng giáo trình, số buổi theo giáo trình.</p>
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {weekDays.map((day) => (
+                <button key={day.value} type="button" onClick={() => toggleWeekday(day.value)} aria-pressed={form.weekdays.includes(day.value)} className={`rounded-lg border px-2 py-2 text-xs font-medium transition ${form.weekdays.includes(day.value) ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}>
+                  {day.label}
+                </button>
+              ))}
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="space-y-1.5 text-xs font-semibold text-slate-600">
+                Giờ học
+                <input type="time" required value={form.startTime} onChange={(event) => setForm((current) => ({ ...current, startTime: event.target.value }))} className="w-full rounded-lg border px-3 py-2.5 text-sm font-normal text-slate-800" />
+              </label>
+              <label className="space-y-1.5 text-xs font-semibold text-slate-600">
+                Ngày bắt đầu
+                <input type="date" required value={form.startDate} onChange={(event) => setForm((current) => ({ ...current, startDate: event.target.value }))} className="w-full rounded-lg border px-3 py-2.5 text-sm font-normal text-slate-800" />
+              </label>
+            </div>
+          </section>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="space-y-1.5 text-xs font-semibold text-slate-600">
+              Học phí mỗi buổi (đ)
+              <input type="number" required min="0" step="1000" value={form.feePerSession} onChange={(event) => setForm((current) => ({ ...current, feePerSession: event.target.value }))} className="w-full rounded-lg border px-3 py-2.5 text-sm font-normal text-slate-800" />
             </label>
-            <input
-              id="class-fee"
-              type="number"
-              required
-              min="0"
-              step="1000"
-              value={form.feePerSession}
-              onChange={(e) => setForm((current) => ({ ...current, feePerSession: e.target.value }))}
-              className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-            />
+            <div className="flex items-center gap-2 rounded-lg border bg-slate-50 px-3 py-2.5 text-xs text-slate-600">
+              <Info className="h-4 w-4 shrink-0 text-blue-600" />
+              Học phí được tính theo số buổi học sinh có mặt.
+            </div>
           </div>
-        </div>
 
-        <div>
-          <label htmlFor="class-meet-link" className="block text-sm font-medium text-slate-700 mb-1">
-            Link Google Meet (không bắt buộc)
-          </label>
-          <input
-            id="class-meet-link"
-            type="url"
-            value={form.meetLink}
-            onChange={(e) => setForm((current) => ({ ...current, meetLink: e.target.value }))}
-            placeholder="https://meet.google.com/xyz-abc-def"
-            className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-          />
-        </div>
+          <div className="flex flex-col-reverse gap-2 border-t pt-4 sm:flex-row">
+            <Link href="/gs/lop" className="rounded-lg border px-5 py-2.5 text-center text-sm font-semibold text-slate-700 hover:bg-slate-50">Hủy</Link>
+            <button type="submit" disabled={loading || Boolean(createdClassId) || !form.startDate || !form.weekdays.length} className="flex-1 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50">
+              {loading ? 'Đang tạo lớp và lịch...' : 'Tạo lớp'}
+            </button>
+          </div>
+        </form>
 
-        <button
-          type="submit"
-          disabled={loading}
-          className="w-full py-2.5 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 transition disabled:opacity-50"
-        >
-          {loading ? 'Đang tạo lớp...' : 'Tạo lớp ngay'}
-        </button>
-      </form>
+        <aside className="space-y-3 lg:sticky lg:top-6">
+          <section className="space-y-4 rounded-xl border bg-white p-4 shadow-sm sm:p-5">
+            <h2 className="font-bold text-slate-800">Sau khi tạo lớp</h2>
+            <dl className="space-y-3 text-xs">
+              <div className="flex justify-between gap-3"><dt className="text-slate-500">Mã mời</dt><dd className="font-medium text-slate-400">Tự tạo sau khi lưu</dd></div>
+              <div className="flex justify-between gap-3"><dt className="text-slate-500">Buổi học dự kiến</dt><dd className="font-semibold text-slate-800">{selectedCurriculum ? `Theo giáo trình · ${selectedCurriculum.title}` : `${scheduleDates.length} buổi`}</dd></div>
+              <div className="flex justify-between gap-3"><dt className="text-slate-500">Danh sách buổi</dt><dd className="font-semibold text-slate-800">{selectedCurriculum ? 'Có bài giảng mẫu' : 'Tạo theo lịch tuần'}</dd></div>
+              <div className="flex justify-between gap-3"><dt className="text-slate-500">Meet</dt><dd className="font-semibold text-slate-800">{form.meetLink ? 'Đã thêm link' : 'Chưa thêm link'}</dd></div>
+            </dl>
+          </section>
+          <div className="flex gap-2 rounded-xl border border-blue-200 bg-blue-50 p-4 text-xs text-blue-800">
+            <Info className="h-4 w-4 shrink-0" />
+            <p>Học sinh dùng mã mời để gửi yêu cầu vào lớp. Mã mời có thể sao chép trong trang chi tiết lớp.</p>
+          </div>
+          {scheduleDates.length > 0 && (
+            <div className="flex items-center gap-2 rounded-lg bg-slate-100 px-3 py-2 text-xs text-slate-600">
+              <CalendarDays className="h-4 w-4" />
+              {selectedCurriculum ? <><BookOpen className="h-4 w-4" /> Lịch giáo trình bắt đầu {scheduleDates[0]}</> : `Dự kiến ${scheduleDates.length} buổi, từ ${scheduleDates[0]} đến ${scheduleDates[scheduleDates.length - 1]}`}
+            </div>
+          )}
+        </aside>
+      </div>
     </div>
   )
 }
