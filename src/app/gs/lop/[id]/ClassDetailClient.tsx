@@ -127,21 +127,27 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
   useEffect(() => {
     const syncViewToHash = () => {
       const hash = window.location.hash.slice(1)
-      const nextView = hash === 'students'
-        ? 'students'
-        : hash === 'curriculum' || hash === 'session-management'
-          ? 'sessions'
-          : null
-      if (!nextView) return
+      const nextView: 'overview' | 'students' | 'sessions' =
+        hash === 'students'
+          ? 'students'
+          : hash === 'curriculum' || hash === 'session-management'
+            ? 'sessions'
+            : 'overview'
       setActiveView(nextView)
-      window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
-        document.getElementById(hash)?.scrollIntoView({ block: 'start' })
-      }))
+      if (hash) {
+        window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+          document.getElementById(hash)?.scrollIntoView({ block: 'start' })
+        }))
+      }
     }
 
     syncViewToHash()
     window.addEventListener('hashchange', syncViewToHash)
-    return () => window.removeEventListener('hashchange', syncViewToHash)
+    window.addEventListener('popstate', syncViewToHash)
+    return () => {
+      window.removeEventListener('hashchange', syncViewToHash)
+      window.removeEventListener('popstate', syncViewToHash)
+    }
   }, [])
 
   useEffect(() => {
@@ -622,6 +628,11 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
           <TutorClassNavigation
             classId={classId}
             active={activeView === 'students' ? 'students' : activeView === 'sessions' ? 'sessions' : 'overview'}
+            onSelect={(key) => {
+              if (key === 'students' || key === 'sessions' || key === 'overview') {
+                setActiveView(key)
+              }
+            }}
           />
         </div>
       </section>

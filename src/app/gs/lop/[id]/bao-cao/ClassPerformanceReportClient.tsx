@@ -42,17 +42,21 @@ export default function ClassPerformanceReportClient({ classId }: { classId: str
 
         const rows = (data ?? []) as Record<string, unknown>[]
         if (!cancelled) {
-          setReport(rows.map((row) => ({
-            student_id: String(row.student_id),
-            full_name: String(row.full_name || 'Học sinh'),
-            email: String(row.email || ''),
-            total_present: Number(row.total_present || 0),
-            total_absent: Number(row.total_absent || 0),
-            total_late: Number(row.total_late || 0),
-            avg_score: Number(row.avg_score || 0),
-            total_submissions: Number(row.total_submissions || 0),
-            violation_count: Number(row.violation_count || 0),
-          })))
+          setReport(rows.map((row) => {
+            const rawEmail = String(row.email || '').trim()
+            const rawName = String(row.full_name || '').trim()
+            return {
+              student_id: String(row.student_id),
+              full_name: rawName && rawName !== rawEmail ? rawName : 'Học sinh',
+              email: rawEmail,
+              total_present: Number(row.total_present || 0),
+              total_absent: Number(row.total_absent || 0),
+              total_late: Number(row.total_late || 0),
+              avg_score: Number(row.avg_score || 0),
+              total_submissions: Number(row.total_submissions || 0),
+              violation_count: Number(row.violation_count || 0),
+            }
+          }))
           setErrorMessage(null)
         }
       } catch (error) {
@@ -98,17 +102,17 @@ export default function ClassPerformanceReportClient({ classId }: { classId: str
         </div>
       ) : (
         <div className="min-w-0 max-w-full overflow-x-auto rounded-xl border bg-white shadow-sm">
-          <table className="w-full min-w-[980px] border-collapse text-left text-sm">
+          <table className="w-full min-w-[680px] border-collapse text-left text-xs sm:text-sm">
             <thead>
               <tr className="border-b bg-slate-50 font-semibold text-slate-600">
-                <th scope="col" className="p-3.5">Họ tên học sinh</th>
-                <th scope="col" className="p-3.5 text-center">Đã nộp BTVN</th>
-                <th scope="col" className="p-3.5 text-center">ĐTB bài tập</th>
-                <th scope="col" className="p-3.5 text-center">Có mặt</th>
-                <th scope="col" className="p-3.5 text-center">Vắng</th>
-                <th scope="col" className="p-3.5 text-center">Đi muộn</th>
-                <th scope="col" className="p-3.5 text-center">Vi phạm</th>
-                <th scope="col" className="p-3.5 text-center">Đánh giá</th>
+                <th scope="col" className="px-3 py-3">Họ tên học sinh</th>
+                <th scope="col" className="whitespace-nowrap px-2.5 py-3 text-center">Đã nộp BTVN</th>
+                <th scope="col" className="whitespace-nowrap px-2.5 py-3 text-center">ĐTB bài tập</th>
+                <th scope="col" className="whitespace-nowrap px-2.5 py-3 text-center">Có mặt</th>
+                <th scope="col" className="whitespace-nowrap px-2.5 py-3 text-center">Vắng</th>
+                <th scope="col" className="whitespace-nowrap px-2.5 py-3 text-center">Đi muộn</th>
+                <th scope="col" className="whitespace-nowrap px-2.5 py-3 text-center">Vi phạm</th>
+                <th scope="col" className="whitespace-nowrap px-3 py-3 text-center">Đánh giá</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -118,13 +122,15 @@ export default function ClassPerformanceReportClient({ classId }: { classId: str
 
                 return (
                   <tr key={student.student_id} className="transition hover:bg-slate-50">
-                    <td className="p-3.5">
-                      <div className="font-semibold text-slate-900">{student.full_name}</div>
-                      <div className="text-xs text-slate-400">{student.email}</div>
+                    <td className="max-w-[200px] px-3 py-3">
+                      <div className="truncate font-semibold text-slate-900">{student.full_name}</div>
+                      {student.email && (
+                        <div className="truncate text-xs text-slate-400">{student.email}</div>
+                      )}
                     </td>
-                    <td className="p-3.5 text-center font-medium">{student.total_submissions} bài</td>
-                    <td className="p-3.5 text-center">
-                      <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${
+                    <td className="whitespace-nowrap px-2.5 py-3 text-center font-medium">{student.total_submissions} bài</td>
+                    <td className="whitespace-nowrap px-2.5 py-3 text-center">
+                      <span className={`inline-block rounded-full px-2.5 py-1 text-xs font-bold ${
                         student.avg_score >= 8
                           ? 'bg-emerald-100 text-emerald-800'
                           : student.avg_score >= 6
@@ -134,10 +140,10 @@ export default function ClassPerformanceReportClient({ classId }: { classId: str
                         {student.avg_score > 0 ? `${student.avg_score} / 10` : 'Chưa có điểm'}
                       </span>
                     </td>
-                    <td className="p-3.5 text-center font-semibold text-emerald-700">{student.total_present} buổi</td>
-                    <td className="p-3.5 text-center font-semibold text-red-700">{student.total_absent} buổi</td>
-                    <td className="p-3.5 text-center font-semibold text-amber-700">{student.total_late} buổi</td>
-                    <td className="p-3.5 text-center">
+                    <td className="whitespace-nowrap px-2.5 py-3 text-center font-semibold text-emerald-700">{student.total_present} buổi</td>
+                    <td className="whitespace-nowrap px-2.5 py-3 text-center font-semibold text-red-700">{student.total_absent} buổi</td>
+                    <td className="whitespace-nowrap px-2.5 py-3 text-center font-semibold text-amber-700">{student.total_late} buổi</td>
+                    <td className="whitespace-nowrap px-2.5 py-3 text-center">
                       {student.violation_count > 0 ? (
                         <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-bold text-red-700">
                           {student.violation_count} lần
@@ -146,17 +152,17 @@ export default function ClassPerformanceReportClient({ classId }: { classId: str
                         <span className="text-xs text-slate-400">0</span>
                       )}
                     </td>
-                    <td className="p-3.5 text-center">
+                    <td className="whitespace-nowrap px-3 py-3 text-center">
                       {isGood ? (
-                        <span className="rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
+                        <span className="inline-block rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
                           Phong độ tốt
                         </span>
                       ) : needsAttention ? (
-                        <span className="rounded-md border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700">
+                        <span className="inline-block rounded-md border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700">
                           Cần nhắc nhở
                         </span>
                       ) : (
-                        <span className="rounded-md bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">
+                        <span className="inline-block rounded-md bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">
                           Bình thường
                         </span>
                       )}

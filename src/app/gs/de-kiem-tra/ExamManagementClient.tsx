@@ -883,6 +883,13 @@ export default function ExamManagementClient() {
   }
 
   const now = currentTime ?? 0
+  const minDateTime = currentTime
+    ? (() => {
+        const d = new Date(currentTime)
+        const pad = (n: number) => String(n).padStart(2, '0')
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+      })()
+    : undefined
   const isExamClosed = (exam: ExamItem) => exam.status === 'published' && Boolean(exam.deadline_at) && new Date(exam.deadline_at as string).getTime() < now
   const isExamOpen = (exam: ExamItem) => exam.status === 'published' && !isExamClosed(exam)
   const filteredCreatedExams = exams.filter((exam) => (
@@ -996,7 +1003,7 @@ export default function ExamManagementClient() {
         </div>
         <div className="sm:col-span-1 lg:col-span-2">
           <label htmlFor="new-exam-deadline" className="mb-1.5 block text-[11px] font-bold text-slate-700">&#128336; H&#7841;n ch&#7889;t n&#7897;p b&#224;i</label>
-          <input id="new-exam-deadline" type="datetime-local" value={deadlineAt} onChange={(event) => setDeadlineAt(event.target.value)} className="w-full rounded-xl border border-emerald-100 bg-white/90 px-3 py-2.5 text-xs text-slate-700 outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100 sm:text-sm" />
+          <input id="new-exam-deadline" type="datetime-local" min={minDateTime} value={deadlineAt} onChange={(event) => setDeadlineAt(event.target.value)} className="w-full rounded-xl border border-emerald-100 bg-white/90 px-3 py-2.5 text-xs text-slate-700 outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100 sm:text-sm" />
         </div>
         <div className="sm:col-span-1 lg:col-span-2">
           <label htmlFor="new-exam-duration" className="mb-1.5 block text-[11px] font-bold text-slate-700">&#9201; Th&#7901;i gian l&#224;m b&#224;i</label>
@@ -1022,7 +1029,7 @@ export default function ExamManagementClient() {
           {filteredCreatedExams.length > 0 && <div className="flex flex-wrap gap-2 border-t border-emerald-50 pt-3">{filteredCreatedExams.map((exam) => <button key={exam.id} type="button" onClick={() => setSelectedExamId(exam.id)} aria-pressed={selectedExamId === exam.id} className={`rounded-full border px-3 py-1.5 text-[10px] font-semibold ${selectedExamId === exam.id ? 'border-emerald-200 bg-emerald-100 text-emerald-900' : 'border-slate-100 bg-white text-slate-600 hover:bg-emerald-50'}`}>{exam.title}</button>)}</div>}
           {!filteredCreatedExams.length ? <div className="rounded-2xl border border-dashed border-emerald-200 bg-emerald-50/30 p-10 text-center text-sm text-slate-500">Không tìm thấy đề kiểm tra phù hợp.</div> : selectedExam && <div className="space-y-4 rounded-3xl border border-emerald-200 bg-white/80 p-4 sm:p-5">
             <div className="flex flex-wrap items-start justify-between gap-4 border-b border-emerald-100 pb-4">
-              <div className="flex min-w-0 items-start gap-3"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-emerald-100 font-bold text-emerald-800">{selectedExam.title.slice(0, 1).toLocaleUpperCase('vi')}</span><div className="min-w-0"><h2 className="font-[var(--font-tutor-head)] text-lg font-bold text-slate-800">{selectedExam.title}</h2><div className="mt-1 flex flex-wrap items-center gap-1.5"><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${selectedExam.status === 'published' ? isExamClosed(selectedExam) ? 'bg-slate-100 text-slate-600' : 'bg-emerald-100 text-emerald-800' : selectedExam.status === 'approved' ? 'bg-sky-100 text-sky-800' : 'bg-amber-100 text-amber-800'}`}>{selectedExam.status === 'draft' ? 'Bản nháp' : selectedExam.status === 'approved' ? 'Đã duyệt' : isExamClosed(selectedExam) ? 'Đã đóng' : 'Đang mở nộp bài'}</span><span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-600">{className(selectedExam.class_id)}</span></div><p className="mt-1 text-[10px] text-slate-500">Thời gian {selectedExam.duration_minutes} phút · {questions.length} câu hỏi{selectedExam.deadline_at ? ` · Hạn nộp ${formatDate(selectedExam.deadline_at)}` : ''}</p></div></div>
+              <div className="flex min-w-0 items-start gap-3"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-emerald-100 font-bold text-emerald-800">{(selectedExam.title.replace(/^[^\p{L}\p{N}]+/u, '').slice(0, 1) || 'Đ').toLocaleUpperCase('vi')}</span><div className="min-w-0"><h2 className="font-[var(--font-tutor-head)] text-lg font-bold text-slate-800">{selectedExam.title}</h2><div className="mt-1 flex flex-wrap items-center gap-1.5"><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${selectedExam.status === 'published' ? isExamClosed(selectedExam) ? 'bg-slate-100 text-slate-600' : 'bg-emerald-100 text-emerald-800' : selectedExam.status === 'approved' ? 'bg-sky-100 text-sky-800' : 'bg-amber-100 text-amber-800'}`}>{selectedExam.status === 'draft' ? 'Bản nháp' : selectedExam.status === 'approved' ? 'Đã duyệt' : isExamClosed(selectedExam) ? 'Đã đóng' : 'Đang mở nộp bài'}</span><span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-600">{className(selectedExam.class_id)}</span></div><p className="mt-1 text-[10px] text-slate-500">Thời gian {selectedExam.duration_minutes} phút · {questions.length} câu hỏi{selectedExam.deadline_at ? ` · Hạn nộp ${formatDate(selectedExam.deadline_at)}` : ''}</p></div></div>
               <div className="flex flex-wrap gap-2"><button type="button" onClick={downloadExamReport} className="rounded-full bg-emerald-700 px-3.5 py-2 text-[10px] font-bold text-white hover:bg-emerald-800">Tải bảng điểm CSV</button><button type="button" onClick={() => { void navigator.clipboard.writeText(`${window.location.origin}/hs/de-kiem-tra/${selectedExam.id}`).then(() => setSuccessMessage('Đã sao chép liên kết bài làm.')).catch(() => setErrorMessage('Không thể sao chép liên kết.')) }} className="rounded-full border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-[10px] font-bold text-emerald-800">Sao chép link bài làm</button><button type="button" onClick={() => { setShowCreatedExams(false); setShowExamBuilder(false) }} className="rounded-full border border-slate-200 bg-white px-3.5 py-2 text-[10px] font-semibold text-slate-600">Chỉnh sửa đề</button></div>
             </div>
             <div className="grid gap-3 md:grid-cols-3">
@@ -1345,11 +1352,11 @@ export default function ExamManagementClient() {
                 </label>
                 <label className="text-xs font-semibold text-slate-700">
                   Thời điểm mở đề
-                  <input required type="datetime-local" value={opensAt} onChange={(event) => setOpensAt(event.target.value)} className="mt-1 block w-full rounded-md border bg-white px-3 py-2 text-sm" />
+                  <input required type="datetime-local" min={minDateTime} value={opensAt} onChange={(event) => setOpensAt(event.target.value)} className="mt-1 block w-full rounded-md border bg-white px-3 py-2 text-sm" />
                 </label>
                 <label className="text-xs font-semibold text-slate-700">
                   Hạn nộp
-                  <input required type="datetime-local" value={deadlineAt} onChange={(event) => setDeadlineAt(event.target.value)} className="mt-1 block w-full rounded-md border bg-white px-3 py-2 text-sm" />
+                  <input required type="datetime-local" min={opensAt || minDateTime} value={deadlineAt} onChange={(event) => setDeadlineAt(event.target.value)} className="mt-1 block w-full rounded-md border bg-white px-3 py-2 text-sm" />
                 </label>
                 <button type="submit" disabled={saving || !publishClassId || !opensAt || !deadlineAt} className="self-end rounded-md bg-green-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
                   {saving ? 'Đang mở...' : 'Mở đề cho lớp'}

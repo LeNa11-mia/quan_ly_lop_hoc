@@ -1,3 +1,5 @@
+'use client'
+
 import Link from 'next/link'
 
 export type TutorClassNavigationKey =
@@ -21,23 +23,47 @@ const navItems: { key: TutorClassNavigationKey; label: string; href: (classId: s
   { key: 'report', label: 'Báo cáo', href: (id) => `/gs/lop/${id}/bao-cao` },
 ]
 
-export function TutorClassNavigation({ classId, active }: { classId: string; active: TutorClassNavigationKey }) {
+const localTabKeys = new Set<TutorClassNavigationKey>(['overview', 'students', 'sessions'])
+
+export function TutorClassNavigation({
+  classId,
+  active,
+  onSelect,
+}: {
+  classId: string
+  active: TutorClassNavigationKey
+  onSelect?: (key: TutorClassNavigationKey) => void
+}) {
   return (
     <nav aria-label="Điều hướng lớp học" className="flex gap-1.5 overflow-x-auto rounded-2xl border border-emerald-100 bg-white/80 p-2 shadow-sm backdrop-blur-md">
-      {navItems.map((item) => (
-        <Link
-          key={item.key}
-          href={item.href(classId)}
-          aria-current={active === item.key ? 'page' : undefined}
-          className={`shrink-0 rounded-full px-3.5 py-2 text-xs font-bold transition sm:px-4 ${
-            active === item.key
-              ? 'bg-emerald-600 text-white shadow-sm'
-              : 'text-slate-600 hover:bg-emerald-50 hover:text-emerald-800'
-          }`}
-        >
-          {item.label}
-        </Link>
-      ))}
+      {navItems.map((item) => {
+        const href = item.href(classId)
+        const isLocalTab = Boolean(onSelect && localTabKeys.has(item.key))
+        return (
+          <Link
+            key={item.key}
+            href={href}
+            onClick={
+              isLocalTab
+                ? (event) => {
+                    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
+                    event.preventDefault()
+                    window.history.replaceState(null, '', href)
+                    onSelect?.(item.key)
+                  }
+                : undefined
+            }
+            aria-current={active === item.key ? 'page' : undefined}
+            className={`shrink-0 rounded-full px-3.5 py-2 text-xs font-bold transition sm:px-4 ${
+              active === item.key
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'text-slate-600 hover:bg-emerald-50 hover:text-emerald-800'
+            }`}
+          >
+            {item.label}
+          </Link>
+        )
+      })}
     </nav>
   )
 }

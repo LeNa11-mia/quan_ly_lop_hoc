@@ -75,7 +75,7 @@ export default function TutorSidebar() {
                 <Link
                   key={item.label}
                   href={item.href}
-                  title={item.title}
+                  title={item.label}
                   aria-current={active ? 'page' : undefined}
                   className={`flex items-center gap-2.5 rounded-full px-3 py-2.5 text-[13px] font-medium transition ${active ? 'bg-emerald-100 text-emerald-900 font-bold shadow-sm' : 'text-slate-600 hover:bg-emerald-50 hover:text-emerald-900'}`}
                 >

@@ -1136,7 +1136,11 @@ export default function TutorTuitionClient({ classId }: { classId: string }) {
             >
               {students.map((student) => (
                 <option key={student.student_id} value={student.student_id}>
-                  {student.full_name}
+                  {student.full_name !== 'Học sinh'
+                    ? student.full_name
+                    : student.email
+                      ? `Học sinh (${student.email})`
+                      : student.full_name}
                 </option>
               ))}
             </select>
