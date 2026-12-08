@@ -2,8 +2,9 @@
 
 import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
-import { CalendarDays, ChevronLeft, FileText } from 'lucide-react'
+import { CalendarDays, FileText } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+import { TutorClassBackLink, TutorClassNavigation } from '@/components/TutorClassNavigation'
 
 interface HomeworkSession {
   id: string
@@ -116,15 +117,11 @@ export default function AssignmentClient({ classId }: { classId: string }) {
             </h1>
           </div>
 
-          <Link
-            href={`/gs/lop/${classId}`}
-            className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-white px-4 py-2 text-xs font-bold text-emerald-800 shadow-xs transition hover:bg-emerald-50"
-          >
-            <ChevronLeft className="h-3.5 w-3.5" />
-            Quay lại lớp học
-          </Link>
+          <TutorClassBackLink classId={classId} />
         </div>
       </header>
+
+      <TutorClassNavigation classId={classId} active="homework" />
 
       {errorMessage && (
         <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">

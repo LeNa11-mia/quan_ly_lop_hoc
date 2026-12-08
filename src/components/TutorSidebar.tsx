@@ -86,7 +86,7 @@ export default function TutorSidebar() {
             })}
           </nav>
 
-          <section className="tutor-sidebar-note rounded-2xl border border-emerald-100/80 bg-white/65 px-3 py-3 backdrop-blur-md" aria-label="Ghi chú trong ngày">
+          <Link href="/gs/dashboard#tasks" className="tutor-sidebar-note block rounded-2xl border border-emerald-100/80 bg-white/65 px-3 py-3 backdrop-blur-md transition hover:bg-emerald-50" aria-label="Mở danh sách việc cần làm">
             <div className="flex items-center justify-between gap-1">
               <p className="text-[11px] font-bold text-emerald-800">🌱 Ươm mầm hôm nay</p>
               <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[9px] font-semibold text-emerald-700">Ghi chú</span>
@@ -96,7 +96,7 @@ export default function TutorSidebar() {
               <li><span className="mr-1 text-amber-500">•</span>Nhắc học sinh nộp bài tập</li>
               <li><span className="mr-1 text-sky-500">•</span>Uống đủ nước và nghỉ ngơi 🌿</li>
             </ul>
-          </section>
+          </Link>
         </div>
 
         <div className="relative z-10 flex items-center justify-between gap-2 rounded-2xl border border-emerald-100/80 bg-white/65 p-2.5 backdrop-blur-md">

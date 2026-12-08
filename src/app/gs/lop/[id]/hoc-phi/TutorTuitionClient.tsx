@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { ChevronLeft, ChevronRight, Upload, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+import { TutorClassBackLink, TutorClassNavigation } from '@/components/TutorClassNavigation'
 
 interface ClassInfo {
   id: string
@@ -251,7 +252,7 @@ export default function TutorTuitionClient({ classId }: { classId: string }) {
       email: string | null
     }>).map((s) => ({
       student_id: s.id,
-      full_name: s.full_name || 'Học sinh',
+      full_name: s.full_name && s.full_name !== s.email ? s.full_name : 'Học sinh',
       email: s.email || '',
     }))
 
@@ -695,52 +696,10 @@ export default function TutorTuitionClient({ classId }: { classId: string }) {
             </span>
           </div>
 
-          <Link
-            href="/gs/lop"
-            className="rounded-full border border-emerald-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 transition hover:bg-emerald-50"
-          >
-            ← Danh sách lớp
-          </Link>
+          <TutorClassBackLink classId={classId} />
         </div>
 
-        <nav
-          aria-label="Điều hướng lớp học"
-          className="mt-4 flex flex-wrap items-center gap-2 border-t border-emerald-100/80 pt-3.5"
-        >
-          <Link
-            href={`/gs/lop/${classId}`}
-            className="rounded-full border border-emerald-100 bg-white px-4 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-emerald-50 hover:text-emerald-800"
-          >
-            Tổng quan
-          </Link>
-          <Link
-            href={`/gs/lop/${classId}`}
-            className="rounded-full border border-emerald-100 bg-white px-4 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-emerald-50 hover:text-emerald-800"
-          >
-            Học sinh
-          </Link>
-          <Link
-            href={`/gs/lop/${classId}/lich-diem-danh`}
-            className="rounded-full border border-emerald-100 bg-white px-4 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-emerald-50 hover:text-emerald-800"
-          >
-            Lịch &amp; Điểm danh
-          </Link>
-          <Link
-            href={`/gs/lop/${classId}/chuong-trinh`}
-            className="rounded-full border border-emerald-100 bg-white px-4 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-emerald-50 hover:text-emerald-800"
-          >
-            Chương trình
-          </Link>
-          <Link
-            href={`/gs/lop/${classId}/btvn`}
-            className="rounded-full border border-emerald-100 bg-white px-4 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-emerald-50 hover:text-emerald-800"
-          >
-            Bài nộp
-          </Link>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-4 py-1.5 text-xs font-bold text-rose-700">
-            🌸 Học phí &amp; Nhật ký
-          </span>
-        </nav>
+        <TutorClassNavigation classId={classId} active="tuition" />
       </section>
 
       {errorMessage && (

@@ -2,8 +2,9 @@
 
 import Link from 'next/link'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, BookOpen, CalendarDays, ExternalLink, LockKeyhole, UnlockKeyhole } from 'lucide-react'
+import { BookOpen, CalendarDays, ExternalLink, LockKeyhole, UnlockKeyhole } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+import { TutorClassBackLink, TutorClassNavigation } from '@/components/TutorClassNavigation'
 
 interface Session {
   id: string
@@ -134,13 +135,15 @@ export default function CurriculumClient({ classId }: { classId: string }) {
   return (
     <div className="mx-auto max-w-7xl space-y-5 pb-6">
       <header className="flex items-center gap-3">
-        <Link href={`/gs/lop/${classId}`} aria-label="Quay lại lớp" className="rounded-lg p-2 text-slate-500 hover:bg-white"><ArrowLeft className="h-5 w-5" /></Link>
+        <TutorClassBackLink classId={classId} />
         <div>
           <p className="text-sm text-slate-500">{classInfo.name} · Khối {classInfo.grade}</p>
           <h1 className="text-2xl font-bold text-slate-900">Chương trình</h1>
           <p className="text-sm text-slate-500">{curriculumTitles.length ? `${curriculumTitles.join(', ')} · ` : ''}{unlockedCount} / {sessions.length} buổi đã mở khóa</p>
         </div>
       </header>
+
+      <TutorClassNavigation classId={classId} active="curriculum" />
 
       {errorMessage && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{errorMessage}</div>}
       {successMessage && <div role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-700">{successMessage}</div>}

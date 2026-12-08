@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ArrowRight,
   BookOpen,
@@ -31,6 +31,7 @@ interface TutorSession {
 }
 
 interface ClassStudent {
+  class_id: string
   id: string
   full_name: string | null
   email: string | null
@@ -49,10 +50,16 @@ interface HomeworkGrade {
   submission_id: string
 }
 
+interface TutorTask { id: string; title: string; is_done: boolean }
+
 function getErrorMessage(error: unknown) {
   if (error instanceof Error) return error.message
   if (typeof error === 'object' && error !== null && 'message' in error) return String(error.message)
   return String(error)
+}
+
+function isAbortError(error: unknown) {
+  return typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError'
 }
 
 function getLocalDateString(date: Date) {
@@ -80,6 +87,10 @@ export default function TutorDashboardPage() {
   const [submissions, setSubmissions] = useState<HomeworkSubmission[]>([])
   const [gradedSubmissionIds, setGradedSubmissionIds] = useState<Set<string>>(new Set())
   const [pendingTuitionCount, setPendingTuitionCount] = useState(0)
+  const [tasks, setTasks] = useState<TutorTask[]>([])
+  const [newTaskTitle, setNewTaskTitle] = useState('')
+  const [taskError, setTaskError] = useState('')
+  const [savingTask, setSavingTask] = useState(false)
   const [today, setToday] = useState('')
   const [hour, setHour] = useState<number | null>(null)
   const [tutorName, setTutorName] = useState('Thầy/Cô')
@@ -91,10 +102,20 @@ export default function TutorDashboardPage() {
     if (userError) throw userError
     if (!userData.user) throw new Error('Vui lòng đăng nhập lại.')
 
-    const profileName = userData.user.user_metadata?.full_name
-    setTutorName(typeof profileName === 'string' && profileName.trim()
-      ? profileName.trim()
-      : userData.user.email?.split('@')[0] || 'Thầy/Cô')
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('full_name')
+      .eq('id', userData.user.id)
+      .maybeSingle()
+    const profileName = profile?.full_name || userData.user.user_metadata?.full_name
+    const nameParts = typeof profileName === 'string' ? profileName.trim().split(/\s+/).filter(Boolean) : []
+    setTutorName(nameParts.at(-1) || userData.user.email?.split('@')[0] || 'Thầy/Cô')
+
+    const { data: taskData, error: taskLoadError } = await supabase
+      .from('tutor_tasks').select('id, title, is_done').eq('tutor_id', userData.user.id)
+      .order('created_at', { ascending: false }).limit(20)
+    if (taskLoadError) throw taskLoadError
+    setTasks((taskData ?? []) as TutorTask[])
 
     const { data: classData, error: classesError } = await supabase
       .from('classes')
@@ -116,7 +137,7 @@ export default function TutorDashboardPage() {
     }
 
     const classIds = classList.map((item) => item.id)
-    const [sessionResult, submissionResult, tuitionResult, ...studentResults] = await Promise.all([
+    const [sessionResult, submissionResult, tuitionResult, studentsResult] = await Promise.all([
       supabase.from('sessions')
         .select('id, class_id, title, session_date, start_time, end_time')
         .in('class_id', classIds)
@@ -129,19 +150,17 @@ export default function TutorDashboardPage() {
         .select('id', { count: 'exact', head: true })
         .in('class_id', classIds)
         .eq('status', 'pending'),
-      ...classIds.map((classId) => supabase.rpc('get_tutor_class_students', { p_class_id: classId })),
+      supabase.rpc('get_tutor_students_for_classes', { p_class_ids: classIds }),
     ])
 
     if (sessionResult.error) throw sessionResult.error
     if (submissionResult.error) throw submissionResult.error
-    if (tuitionResult.error) throw tuitionResult.error
+    if (tuitionResult.error && !isAbortError(tuitionResult.error)) throw tuitionResult.error
+    if (studentsResult.error) throw studentsResult.error
 
     const studentMap = new Map<string, string>()
-    for (const result of studentResults) {
-      if (result.error) throw result.error
-      for (const student of (result.data ?? []) as ClassStudent[]) {
-        studentMap.set(student.id, student.full_name || student.email || 'Học sinh')
-      }
+    for (const student of (studentsResult.data ?? []) as ClassStudent[]) {
+      studentMap.set(student.id, student.full_name || student.email || 'Học sinh')
     }
 
     const submissionList = (submissionResult.data ?? []) as HomeworkSubmission[]
@@ -159,8 +178,33 @@ export default function TutorDashboardPage() {
     setStudentNames(studentMap)
     setSubmissions(submissionList)
     setGradedSubmissionIds(gradedIds)
-    setPendingTuitionCount(tuitionResult.count ?? 0)
+    setPendingTuitionCount(tuitionResult.error ? 0 : tuitionResult.count ?? 0)
   }, [supabase])
+
+  const addTask = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const title = newTaskTitle.trim()
+    if (!title || savingTask) return
+    setSavingTask(true); setTaskError('')
+    const { data: userData } = await supabase.auth.getUser()
+    if (!userData.user) { setTaskError('Vui lòng đăng nhập lại.'); setSavingTask(false); return }
+    const { data, error } = await supabase.from('tutor_tasks').insert({ tutor_id: userData.user.id, title }).select('id, title, is_done').single()
+    if (error) setTaskError(error.message)
+    else { setTasks((current) => [data as TutorTask, ...current]); setNewTaskTitle('') }
+    setSavingTask(false)
+  }
+
+  const toggleTask = async (task: TutorTask) => {
+    const { error } = await supabase.from('tutor_tasks').update({ is_done: !task.is_done }).eq('id', task.id)
+    if (error) setTaskError(error.message)
+    else setTasks((current) => current.map((item) => item.id === task.id ? { ...item, is_done: !item.is_done } : item))
+  }
+
+  const removeTask = async (task: TutorTask) => {
+    const { error } = await supabase.from('tutor_tasks').delete().eq('id', task.id)
+    if (error) setTaskError(error.message)
+    else setTasks((current) => current.filter((item) => item.id !== task.id))
+  }
 
   useEffect(() => {
     const clockTimeout = window.setTimeout(() => {
@@ -216,7 +260,7 @@ export default function TutorDashboardPage() {
           <div className="relative z-10 max-w-3xl space-y-2">
             <p className="inline-flex items-center gap-1.5 rounded-full border border-emerald-100 bg-white/80 px-3 py-1 text-[10px] font-bold uppercase tracking-[.14em] text-emerald-800 backdrop-blur"><span className="tutor-sprout-dot" />Góc yên bình</p>
             <h1 className="tutor-display-heading text-lg font-bold leading-tight tracking-tight text-[#14532d] sm:text-xl lg:text-2xl">
-              {hour === null ? 'Góc quản lý giảng dạy' : `Chào ${tutorName.trim().split(/\s+/)[0]}, ngày mới an lành ✨`}
+              {hour === null ? 'Góc quản lý giảng dạy' : `Chào ${tutorName}, ngày mới an lành ✨`}
             </h1>
             <p className="text-xs italic text-slate-500">Mỗi giờ dạy là một mầm xanh gieo vào tương lai.</p>
           </div>
@@ -304,6 +348,13 @@ export default function TutorDashboardPage() {
               </div>
             )}
           </div>
+        </section>
+        <section id="tasks" className="scroll-mt-6 rounded-3xl border border-white/70 bg-white/75 p-4 shadow-sm backdrop-blur-md sm:p-5">
+          <div className="mb-3 flex items-center gap-2 border-b border-stone-100 pb-3"><Sprout className="h-5 w-5 text-emerald-700" /><div><h2 className="font-bold text-[#14532d]">Việc cần làm</h2><p className="text-xs text-slate-500">Checklist được lưu cho tài khoản của bạn</p></div></div>
+          <form onSubmit={addTask} className="flex gap-2"><input value={newTaskTitle} onChange={(event) => setNewTaskTitle(event.target.value)} maxLength={160} placeholder="Thêm việc cần làm..." className="min-w-0 flex-1 rounded-xl border border-emerald-100 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-400" /><button disabled={savingTask || !newTaskTitle.trim()} className="rounded-xl bg-emerald-800 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Thêm</button></form>
+          {taskError && <p role="alert" className="mt-2 text-xs text-rose-700">{taskError}</p>}
+          <ul className="mt-3 space-y-2">{tasks.map((task) => <li key={task.id} className="flex items-center gap-3 rounded-xl border border-emerald-50 bg-white/80 px-3 py-2"><input type="checkbox" checked={task.is_done} onChange={() => void toggleTask(task)} aria-label={`Đánh dấu ${task.title}`} className="h-4 w-4 accent-emerald-700" /><span className={`min-w-0 flex-1 break-words text-sm ${task.is_done ? 'text-slate-400 line-through' : 'text-slate-700'}`}>{task.title}</span><button type="button" onClick={() => void removeTask(task)} className="rounded-lg px-2 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50" aria-label={`Xóa ${task.title}`}>Xóa</button></li>)}</ul>
+          {tasks.length === 0 && <p className="mt-3 text-sm text-slate-500">Chưa có việc nào. Thêm việc đầu tiên của bạn.</p>}
         </section>
       </div>
     </>

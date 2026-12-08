@@ -2,9 +2,11 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
+import { TutorClassNavigation } from '@/components/TutorClassNavigation'
 import {
   BookOpen,
   CalendarDays,
+  Copy,
   FileText,
   Users,
   Wallet,
@@ -19,6 +21,7 @@ interface ClassData {
   invite_code: string
   fee_per_session: number
   delivery_mode: 'online' | 'offline'
+  location: string | null
   meet_link: string | null
   lessons_unlocked: boolean
 }
@@ -91,6 +94,7 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
   const [selectedCurriculumId, setSelectedCurriculumId] = useState('')
   const [loading, setLoading] = useState(true)
   const [deliveryMode, setDeliveryMode] = useState<'online' | 'offline'>('online')
+  const [location, setLocation] = useState('')
   const [meetLink, setMeetLink] = useState('')
   const [savingSettings, setSavingSettings] = useState(false)
   const [savingUnlock, setSavingUnlock] = useState(false)
@@ -121,6 +125,26 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
   const [activeView, setActiveView] = useState<'overview' | 'students' | 'sessions'>('overview')
 
   useEffect(() => {
+    const syncViewToHash = () => {
+      const hash = window.location.hash.slice(1)
+      const nextView = hash === 'students'
+        ? 'students'
+        : hash === 'curriculum' || hash === 'session-management'
+          ? 'sessions'
+          : null
+      if (!nextView) return
+      setActiveView(nextView)
+      window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+        document.getElementById(hash)?.scrollIntoView({ block: 'start' })
+      }))
+    }
+
+    syncViewToHash()
+    window.addEventListener('hashchange', syncViewToHash)
+    return () => window.removeEventListener('hashchange', syncViewToHash)
+  }, [])
+
+  useEffect(() => {
     const timer = window.setTimeout(() => {
       const today = new Date().toISOString().split('T')[0]
       setNewSessionDate(today)
@@ -132,6 +156,10 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
   // Tải thông tin lớp, danh sách học sinh và danh sách buổi học
   const fetchClassInfo = useCallback(async () => {
     if (!classId) return
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(classId)) {
+      setLoading(false)
+      return
+    }
     try {
       setLoading(true)
 
@@ -143,6 +171,7 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
       if (classError) throw classError
       setClassData({ ...cls, lessons_unlocked: Number(cls.lessons_unlocked) !== 0 })
       setDeliveryMode(cls.delivery_mode ?? 'online')
+      setLocation(cls.location ?? '')
       setMeetLink(cls.meet_link ?? '')
 
       const { data: lessonData, error: lessonError } = await supabase
@@ -164,7 +193,7 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
         email: string | null
       }) => ({
         id: student.id,
-        full_name: student.full_name || 'Học sinh',
+        full_name: student.full_name && student.full_name !== student.email ? student.full_name : 'Học sinh',
         email: student.email || '',
       })))
 
@@ -198,13 +227,16 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
       if (curriculaResult.error) throw curriculaResult.error
       if (applicationsResult.error) throw applicationsResult.error
       const availableCurricula = (curriculaResult.data ?? []) as Curriculum[]
+      const gradeCurricula = availableCurricula.filter((curriculum) =>
+        curriculum.grade_level === null || curriculum.grade_level === Number(cls.grade),
+      )
       const appliedIds = (applicationsResult.data ?? []).map((application) => application.curriculum_id)
-      setCurricula(availableCurricula)
+      setCurricula(gradeCurricula)
       setAppliedCurriculumIds(appliedIds)
       setSelectedCurriculumId((current) => (
-        current && availableCurricula.some((curriculum) => curriculum.id === current && !appliedIds.includes(current))
+        current && gradeCurricula.some((curriculum) => curriculum.id === current && !appliedIds.includes(current))
           ? current
-          : availableCurricula.find((curriculum) => !appliedIds.includes(curriculum.id))?.id ?? ''
+          : gradeCurricula.find((curriculum) => !appliedIds.includes(curriculum.id))?.id ?? ''
       ))
     } catch (err) {
       const message =
@@ -236,7 +268,8 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
         .from('classes')
         .update({
           delivery_mode: deliveryMode,
-          meet_link: meetLink.trim() || null,
+          location: deliveryMode === 'offline' ? location.trim() || null : null,
+          meet_link: deliveryMode === 'online' ? meetLink.trim() || null : null,
         })
         .eq('id', classId)
         .select('*')
@@ -244,7 +277,7 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
 
       if (error) throw error
       setClassData(data)
-      setMsg('Đã cập nhật hình thức học và link Google Meet.')
+      setMsg('Đã cập nhật hình thức và thông tin địa điểm học.')
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Lỗi không xác định'
       setMsg(`Lỗi cập nhật thông tin lớp: ${message}`)
@@ -562,7 +595,12 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
   }
 
   if (!classData) {
-    return <div className="p-6 text-red-500">Lớp học không tồn tại hoặc bạn không có quyền truy cập.</div>
+    return (
+      <div className="mx-auto max-w-3xl space-y-4 rounded-3xl border border-rose-200 bg-rose-50/90 p-6 text-sm text-rose-700 shadow-sm">
+        <p>Lớp học không tồn tại hoặc bạn không có quyền truy cập.</p>
+        <Link href="/gs/lop" className="inline-flex rounded-full border border-rose-200 bg-white px-4 py-2 font-bold text-rose-700 transition hover:bg-rose-100">Quay lại danh sách lớp</Link>
+      </div>
+    )
   }
 
   return (
@@ -573,21 +611,19 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
             <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-emerald-100 bg-emerald-50/80 px-3 py-1 text-xs font-semibold text-emerald-800"><BookOpen className="h-3.5 w-3.5" /> Lớp học · Khối {classData.grade}</div>
             <h1 className="text-xl font-extrabold tracking-tight text-slate-800 sm:text-2xl">{classData.name}</h1>
             <p className="mt-1 text-sm text-slate-500">Theo dõi tiến độ buổi học, điểm danh, bài tập và học phí.</p>
-            <p className="mt-2 text-xs text-slate-500">Mã mời học sinh: <code className="rounded-full bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-800">{classData.invite_code}</code></p>
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500"><span>Mã mời học sinh:</span><code className="rounded-full bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-800">{classData.invite_code}</code><button type="button" onClick={async () => { await navigator.clipboard.writeText(classData.invite_code); setMsg('Đã sao chép mã mời.') }} className="inline-flex items-center gap-1 rounded-full border border-emerald-100 bg-white px-2.5 py-1 font-semibold text-emerald-800 hover:bg-emerald-50"><Copy className="h-3 w-3" /> Sao chép</button><Link href="/hs/trang-chu" className="font-semibold text-emerald-800 underline underline-offset-2">Trang nhập mã tham gia</Link></div>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
             <Link href={`/gs/lop/${classId}/bao-cao`} className="rounded-full border border-emerald-100 bg-white/80 px-4 py-2 text-sm font-semibold text-emerald-800 transition hover:bg-emerald-50">Báo cáo lớp</Link>
             <button type="button" onClick={() => setActiveView('sessions')} className="rounded-full bg-emerald-800 px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-900">＋ Thêm buổi học</button>
           </div>
         </div>
-        <nav aria-label="Điều hướng lớp học" className="mt-5 flex gap-1.5 overflow-x-auto border-t border-emerald-100 pt-3">
-          <button type="button" aria-pressed={activeView === 'overview'} onClick={() => { setActiveView('overview'); setActiveSessionId(null) }} className={`shrink-0 rounded-full px-4 py-2 text-xs font-bold transition ${activeView === 'overview' ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:bg-emerald-50 hover:text-emerald-800'}`}>Tổng quan</button>
-          <button type="button" aria-pressed={activeView === 'students'} onClick={() => { setActiveView('students'); setActiveSessionId(null) }} className={`shrink-0 rounded-full px-4 py-2 text-xs font-semibold transition ${activeView === 'students' ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:bg-emerald-50 hover:text-emerald-800'}`}>Học sinh ({students.length})</button>
-          <button type="button" aria-pressed={activeView === 'sessions'} onClick={() => setActiveView('sessions')} className={`shrink-0 rounded-full px-4 py-2 text-xs font-semibold transition ${activeView === 'sessions' ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:bg-emerald-50 hover:text-emerald-800'}`}>Buổi học &amp; Giáo trình</button>
-          <Link href={`/gs/lop/${classId}/lich-diem-danh`} className="shrink-0 rounded-full px-4 py-2 text-xs font-semibold text-slate-600 transition hover:bg-emerald-50 hover:text-emerald-800">Lịch &amp; Điểm danh</Link>
-          <Link href={`/gs/lop/${classId}/btvn`} className="shrink-0 rounded-full px-4 py-2 text-xs font-semibold text-slate-600 transition hover:bg-emerald-50 hover:text-emerald-800">Bài tập &amp; Đề thi</Link>
-          <Link href={`/gs/lop/${classId}/hoc-phi`} className="shrink-0 rounded-full px-4 py-2 text-xs font-semibold text-slate-600 transition hover:bg-emerald-50 hover:text-emerald-800">Học phí &amp; Báo cáo</Link>
-        </nav>
+        <div className="mt-5 border-t border-emerald-100 pt-3">
+          <TutorClassNavigation
+            classId={classId}
+            active={activeView === 'students' ? 'students' : activeView === 'sessions' ? 'sessions' : 'overview'}
+          />
+        </div>
       </section>
 
       {msg && <div role="status" className="rounded-2xl border border-emerald-200 bg-emerald-50/90 p-3 text-sm text-emerald-800">{msg}</div>}
@@ -674,6 +710,18 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
                   </label>
                 ))}
               </div>
+              {deliveryMode === 'offline' ? (
+                <label className="block space-y-1">
+                  <span className="text-sm font-medium text-slate-700">Địa chỉ / phòng học</span>
+                  <input
+                    type="text"
+                    value={location}
+                    onChange={(e) => setLocation(e.target.value)}
+                    placeholder="Ví dụ: 12 Nguyễn Trãi, phòng 204"
+                    className="w-full rounded-full border border-emerald-200 bg-white px-4 py-2.5 text-sm outline-none focus:border-emerald-500"
+                  />
+                </label>
+              ) : (
               <label className="block space-y-1">
                 <span className="text-sm font-medium text-slate-700">Link Google Meet</span>
                 <input
@@ -684,6 +732,7 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
                   className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm"
                 />
               </label>
+              )}
               <button
                 type="submit"
                 disabled={savingSettings}

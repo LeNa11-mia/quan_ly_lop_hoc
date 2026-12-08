@@ -13,6 +13,7 @@ interface ClassOption {
   id: string
   name: string
   grade: string
+  is_archived?: boolean
 }
 
 interface SessionOption {
@@ -259,9 +260,8 @@ export default function ExamManagementClient() {
         const [classResult, examData] = await Promise.all([
           supabase
             .from('classes')
-            .select('id, name, grade')
+            .select('id, name, grade, is_archived')
             .eq('tutor_id', userData.user.id)
-            .eq('is_archived', false)
             .order('created_at', { ascending: false }),
           loadExams(),
         ])
@@ -270,7 +270,7 @@ export default function ExamManagementClient() {
 
         const classOptions = (classResult.data ?? []) as ClassOption[]
         setClasses(classOptions)
-        setSelectedClassId(classOptions[0]?.id ?? '')
+        setSelectedClassId(classOptions.find((item) => !item.is_archived)?.id ?? '')
         setExams(examData)
         setSelectedExamId(examData[0]?.id ?? '')
         if (examData[0]?.status === 'approved') {
@@ -457,6 +457,10 @@ export default function ExamManagementClient() {
 
   const handleCreateExam = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (deadlineAt && new Date(deadlineAt).getTime() <= Date.now()) {
+      setErrorMessage('Hạn nộp phải nằm trong tương lai.')
+      return
+    }
     if (!selectedClassId) {
       setErrorMessage('Hãy tạo lớp học trước khi tạo đề kiểm tra.')
       return
@@ -844,6 +848,14 @@ export default function ExamManagementClient() {
   const handlePublish = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!selectedExam || !publishClassId || !opensAt || !deadlineAt) return
+    if (new Date(deadlineAt).getTime() <= Date.now()) {
+      setErrorMessage('Hạn nộp phải nằm trong tương lai.')
+      return
+    }
+    if (new Date(deadlineAt).getTime() <= new Date(opensAt).getTime()) {
+      setErrorMessage('Hạn nộp phải sau thời gian mở đề.')
+      return
+    }
     setSaving(true)
     setErrorMessage(null)
     setSuccessMessage(null)
@@ -867,7 +879,7 @@ export default function ExamManagementClient() {
 
   const className = (classId: string) => {
     const classInfo = classes.find((item) => item.id === classId)
-    return classInfo ? `${classInfo.name} · Khối ${classInfo.grade}` : classId.slice(0, 8)
+    return classInfo ? `${classInfo.name} · Khối ${classInfo.grade}` : 'Lớp đã lưu trữ'
   }
 
   const now = currentTime ?? 0
@@ -972,7 +984,7 @@ export default function ExamManagementClient() {
           <label htmlFor="new-exam-class" className="mb-1.5 block text-[11px] font-bold text-slate-700">&#127979; L&#7899;p h&#7885;c <span className="text-rose-500">*</span></label>
           <select id="new-exam-class" required value={selectedClassId} onChange={(event) => setSelectedClassId(event.target.value)} className="w-full rounded-xl border border-emerald-100 bg-white/90 px-3 py-2.5 text-xs text-slate-700 outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100 sm:text-sm">
             <option value="">Ch&#7885;n l&#7899;p</option>
-            {classes.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            {classes.filter((item) => !item.is_archived).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
         </div>
         <div className="sm:col-span-1 lg:col-span-4">
@@ -1075,7 +1087,7 @@ export default function ExamManagementClient() {
               <div>
                 {showExamBuilder && <p className="mb-1 text-[10px] font-bold uppercase tracking-[.12em] text-emerald-700">Thi&#7871;t l&#7853;p th&#244;ng tin &#273;&#7873; ki&#7875;m tra</p>}
                 <h2 className="text-xl font-bold text-slate-800">{selectedExam.title}</h2>
-                <p className="text-sm text-slate-500">{className(selectedExam.class_id)} &#183; {selectedExam.duration_minutes} ph&#250;t &#183; {selectedExam.pdf_path ? pdfQuestionDrafts.length : questions.length}/{selectedExam.pdf_path ? 34 : 22} {selectedExam.pdf_path ? '&#244; tr&#7843; l&#7901;i' : 'c&#226;u'}{selectedExam.source_session_id ? ` \u00b7 ${sessions.find((session) => session.id === selectedExam.source_session_id)?.title ?? ''}` : ''}{selectedExam.deadline_at ? ` \u00b7 H\u1ea1n n\u1ed9p: ${formatDate(selectedExam.deadline_at)}` : ''}</p>
+                <p className="text-sm text-slate-500">{className(selectedExam.class_id)} · {selectedExam.duration_minutes} phút · {selectedExam.pdf_path ? pdfQuestionDrafts.length : questions.length}/{selectedExam.pdf_path ? 34 : 22} {selectedExam.pdf_path ? 'ô trả lời' : 'câu'}{selectedExam.source_session_id ? ` · ${sessions.find((session) => session.id === selectedExam.source_session_id)?.title ?? ''}` : ''}{selectedExam.deadline_at ? ` · Hạn nộp: ${formatDate(selectedExam.deadline_at)}` : ''}</p>
                 {selectedExam.status === 'published' && (
                   <p className="mt-1 text-xs text-slate-500">Mở: {formatDate(selectedExam.opens_at)} · Hạn: {formatDate(selectedExam.deadline_at)}</p>
                 )}
@@ -1316,7 +1328,7 @@ export default function ExamManagementClient() {
                     className="mt-1 block w-full rounded-md border bg-white px-3 py-2 text-sm"
                   >
                     <option value="">Chọn lớp</option>
-                    {classes.map((item) => <option key={item.id} value={item.id}>{item.name} · Khối {item.grade}</option>)}
+                    {classes.filter((item) => !item.is_archived).map((item) => <option key={item.id} value={item.id}>{item.name} · Khối {item.grade}</option>)}
                   </select>
                 </label>
                 <label className="text-xs font-semibold text-slate-700">

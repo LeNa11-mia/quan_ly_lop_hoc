@@ -263,13 +263,13 @@ export default function LessonDetailClient({
   }
 
   if (loading) {
-    return <div className="p-6 text-slate-500">Đang tải thông tin buổi học...</div>
+    return <div className="mx-auto max-w-6xl rounded-3xl border border-emerald-100 bg-white/80 p-6 text-sm font-medium text-slate-500 shadow-sm">Đang tải thông tin buổi học...</div>
   }
 
   if (errorMessage || !lessonDetails) {
     return (
       <div className="mx-auto max-w-3xl space-y-4 p-4">
-        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 shadow-sm">
           {errorMessage ?? 'Không tìm thấy buổi học trong lớp này.'}
         </div>
         <Link href={`/gs/lop/${classId}`} className="text-sm text-slate-600 underline hover:text-slate-900">

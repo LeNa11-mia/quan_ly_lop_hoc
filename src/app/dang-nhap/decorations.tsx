@@ -43,7 +43,7 @@ export function HangingDecor() {
 export function FloatingPetals() {
   return (
     <div className="scene-petals" aria-hidden="true">
-      {['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'].map((petal) => (
+      {['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen'].map((petal) => (
         <svg className={`scene-petal scene-petal-${petal}`} key={petal} viewBox="0 0 30 30">
           <path d="M15 2C22 5 28 14 25 22c-3 6-13 6-19 0C1 16 8 4 15 2Z" />
         </svg>

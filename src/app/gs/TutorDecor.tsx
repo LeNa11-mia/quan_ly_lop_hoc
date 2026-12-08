@@ -85,7 +85,10 @@ export function TutorGarden() {
 }
 
 export function TutorPetals() {
-  const petals = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight']
+  const petals = [
+    'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight',
+    'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen',
+  ]
   return (
     <div className="tutor-petals" aria-hidden="true">
       {petals.map((petal) => (

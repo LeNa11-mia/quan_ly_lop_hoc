@@ -299,11 +299,21 @@
 .scene-garland span { display: flex; align-items: center; gap: 4px; }.scene-garland b { width: 5px; height: 5px; border-radius: 50%; background: #f3c34b; }.scene-garland-rose { color: var(--scene-rose); }
 
 .scene-petals { position: absolute; z-index: 21; inset: 0; overflow: hidden; pointer-events: none; }
-.scene-petal { position: absolute; width: 22px; height: 22px; fill: #fad4df; opacity: 0; }
+.scene-petal { position: absolute; width: 24px; height: 24px; fill: #f7b6ca; opacity: 0; filter: drop-shadow(0 1px 2px rgb(190 72 112 / 24%)); }
 .scene-petal-one { top: 10%; left: 18%; animation: scene-petal-fall 14s linear infinite; }
-.scene-petal-two { top: 7%; left: 45%; width: 17px; height: 17px; fill: #fcebf0; animation: scene-petal-fall 18s 4s linear infinite; }
+.scene-petal-two { top: 7%; left: 45%; width: 19px; height: 19px; fill: #f9d2df; animation: scene-petal-fall 18s 4s linear infinite; }
 .scene-petal-three { top: 12%; right: 25%; fill: #f8c7d5; animation: scene-petal-fall 16s 8s linear infinite; }
-.scene-petal-four { top: 5%; right: 12%; width: 26px; height: 26px; fill: #ffdce5; animation: scene-petal-fall 20s 2s linear infinite; }
+.scene-petal-four { top: 5%; right: 12%; width: 27px; height: 27px; fill: #f8c0d1; animation: scene-petal-fall 20s 2s linear infinite; }
+.scene-petal-nine,.scene-petal-ten,.scene-petal-eleven,.scene-petal-twelve,
+.scene-petal-thirteen,.scene-petal-fourteen,.scene-petal-fifteen,.scene-petal-sixteen { fill: #f6b4c8; }
+.scene-petal-nine { top: 2%; left: 7%; animation: scene-petal-fall 17s 1s linear infinite; }
+.scene-petal-ten { top: 8%; left: 32%; width: 18px; height: 18px; animation: scene-petal-fall 19s 5s linear infinite; }
+.scene-petal-eleven { top: 3%; left: 63%; animation: scene-petal-fall 16s 3s linear infinite; }
+.scene-petal-twelve { top: 11%; right: 4%; width: 20px; height: 20px; animation: scene-petal-fall 18s 7s linear infinite; }
+.scene-petal-thirteen { top: 18%; left: 15%; width: 17px; height: 17px; animation: scene-petal-fall 20s 2s linear infinite; }
+.scene-petal-fourteen { top: 22%; left: 52%; animation: scene-petal-fall 17s 6s linear infinite; }
+.scene-petal-fifteen { top: 16%; right: 18%; width: 19px; height: 19px; animation: scene-petal-fall 21s 9s linear infinite; }
+.scene-petal-sixteen { top: 5%; right: 40%; width: 16px; height: 16px; animation: scene-petal-fall 18s 4s linear infinite; }
 
 .scene-botanical { position: absolute; z-index: 10; inset: 0; overflow: hidden; pointer-events: none; user-select: none; }
 .scene-side-vine { position: absolute; top: 50%; width: 100px; height: 320px; opacity: .82; transform: translateY(-50%); }
@@ -711,15 +721,23 @@
 .tutor-garden { position: fixed; z-index: 0; right: 0; bottom: 0; left: 0; height: 142px; overflow: hidden; opacity: .58; pointer-events: none; }
 .tutor-garden svg { display: block; width: 100%; height: 100%; }
 .tutor-petals { position: fixed; z-index: 0; inset: 0; overflow: hidden; pointer-events: none; }
-.tutor-petal { position: absolute; display: block; top: -4%; width: 16px; height: 16px; border-radius: 72% 0 72% 0; background: linear-gradient(145deg, #fce3eb, #f5bfd0); opacity: 0; animation: tutor-petal-float 30s linear infinite; }
+.tutor-petal { position: absolute; display: block; top: -4%; width: 18px; height: 18px; border-radius: 72% 0 72% 0; background: linear-gradient(145deg, #ffd9e5, #f19bb6); filter: drop-shadow(0 1px 2px rgb(190 72 112 / 22%)); opacity: 0; animation: tutor-petal-float 24s linear infinite; }
 .tutor-petal-one { left: 8%; animation-delay: -9s; }
-.tutor-petal-two { left: 23%; width: 13px; height: 13px; background: #fce3eb; animation-delay: -21s; animation-name: tutor-petal-float-reverse; }
+.tutor-petal-two { left: 23%; width: 15px; height: 15px; background: linear-gradient(145deg, #ffe5ed, #f6b1c5); animation-delay: -21s; animation-name: tutor-petal-float-reverse; }
 .tutor-petal-three { left: 39%; width: 19px; height: 19px; background: #f8cbd8; animation-delay: -4s; }
-.tutor-petal-four { left: 57%; width: 14px; height: 14px; background: #fce3eb; animation-delay: -16s; animation-name: tutor-petal-float-reverse; }
+.tutor-petal-four { left: 57%; width: 16px; height: 16px; background: linear-gradient(145deg, #ffe5ed, #f6b1c5); animation-delay: -16s; animation-name: tutor-petal-float-reverse; }
 .tutor-petal-five { left: 72%; width: 18px; height: 18px; background: #f4bfd0; animation-delay: -25s; }
-.tutor-petal-six { right: 12%; width: 13px; height: 13px; background: #fce3eb; animation-delay: -11s; animation-name: tutor-petal-float-reverse; }
+.tutor-petal-six { right: 12%; width: 15px; height: 15px; background: linear-gradient(145deg, #ffe5ed, #f6b1c5); animation-delay: -11s; animation-name: tutor-petal-float-reverse; }
 .tutor-petal-seven { right: 28%; width: 17px; height: 17px; background: #f8cbd8; animation-delay: -19s; }
-.tutor-petal-eight { left: 48%; top: 12%; width: 12px; height: 12px; background: #fce3eb; animation-delay: -7s; animation-name: tutor-petal-float-reverse; }
+.tutor-petal-eight { left: 48%; top: 12%; width: 14px; height: 14px; background: linear-gradient(145deg, #ffe5ed, #f6b1c5); animation-delay: -7s; animation-name: tutor-petal-float-reverse; }
+.tutor-petal-nine { left: 15%; width: 16px; height: 16px; animation-delay: -13s; animation-name: tutor-petal-float-reverse; }
+.tutor-petal-ten { left: 31%; top: 8%; width: 19px; height: 19px; animation-delay: -3s; }
+.tutor-petal-eleven { left: 46%; width: 14px; height: 14px; animation-delay: -18s; animation-name: tutor-petal-float-reverse; }
+.tutor-petal-twelve { left: 64%; top: 4%; width: 17px; height: 17px; animation-delay: -8s; }
+.tutor-petal-thirteen { right: 2%; width: 19px; height: 19px; animation-delay: -22s; animation-name: tutor-petal-float-reverse; }
+.tutor-petal-fourteen { right: 38%; top: 10%; width: 15px; height: 15px; animation-delay: -5s; }
+.tutor-petal-fifteen { right: 20%; width: 16px; height: 16px; animation-delay: -15s; animation-name: tutor-petal-float-reverse; }
+.tutor-petal-sixteen { left: 84%; top: 14%; width: 20px; height: 20px; animation-delay: -1s; }
 .tutor-garden-sway-left { transform-origin: 100px 170px; animation: tutor-garden-sway 6.5s ease-in-out infinite; }
 .tutor-garden-sway-right { transform-origin: 1340px 170px; animation: tutor-garden-sway-reverse 8s ease-in-out infinite .7s; }
 .tutor-garden-blossoms { transform-origin: center; animation: tutor-blossom-float 4.5s ease-in-out infinite; }
@@ -742,16 +760,16 @@
 @keyframes tutor-blossom-float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
 @keyframes tutor-petal-float {
   0% { transform: translate3d(0,-24px,0) rotate(-12deg); opacity: 0; }
-  12% { opacity: .6; }
-  48% { transform: translate3d(30px,48vh,0) rotate(85deg); opacity: .55; }
-  86% { opacity: .48; }
+  12% { opacity: .82; }
+  48% { transform: translate3d(46px,48vh,0) rotate(110deg); opacity: .78; }
+  86% { opacity: .68; }
   100% { transform: translate3d(-18px,108vh,0) rotate(190deg); opacity: 0; }
 }
 @keyframes tutor-petal-float-reverse {
   0% { transform: translate3d(0,-22px,0) rotate(10deg); opacity: 0; }
-  14% { opacity: .58; }
-  52% { transform: translate3d(-28px,52vh,0) rotate(-95deg); opacity: .52; }
-  88% { opacity: .46; }
+  14% { opacity: .8; }
+  52% { transform: translate3d(-42px,52vh,0) rotate(-120deg); opacity: .76; }
+  88% { opacity: .66; }
   100% { transform: translate3d(16px,108vh,0) rotate(-205deg); opacity: 0; }
 }
 @media (max-width: 767px) {

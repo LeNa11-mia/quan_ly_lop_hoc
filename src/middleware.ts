@@ -6,6 +6,10 @@ export async function middleware(request: NextRequest) {
     request,
   })
 
+  const isPrefetch = request.headers.get('next-router-prefetch') === '1'
+    || request.headers.get('purpose') === 'prefetch'
+  if (isPrefetch) return supabaseResponse
+
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
@@ -27,8 +31,11 @@ export async function middleware(request: NextRequest) {
     }
   )
 
-  const { data: { user } } = await supabase.auth.getUser()
+  const { data: { user }, error: authError } = await supabase.auth.getUser()
   const pathname = request.nextUrl.pathname
+
+  // A transient auth network error must not turn an active session into a login redirect.
+  if (authError && authError.status !== 400 && authError.status !== 401) return supabaseResponse
 
   // Bắt buộc đăng nhập nếu vào trang /gs hoặc /hs
   if (!user && (pathname.startsWith('/gs') || pathname.startsWith('/hs'))) {
@@ -41,7 +48,7 @@ export async function middleware(request: NextRequest) {
       .from('profiles')
       .select('role')
       .eq('id', user.id)
-      .single()
+      .maybeSingle()
 
     const role = profile?.role || user.user_metadata?.role
 

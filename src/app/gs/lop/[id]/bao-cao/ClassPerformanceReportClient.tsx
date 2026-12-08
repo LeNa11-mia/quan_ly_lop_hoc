@@ -1,8 +1,8 @@
 'use client'
 
-import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { TutorClassBackLink, TutorClassNavigation } from '@/components/TutorClassNavigation'
 
 interface StudentSummary {
   student_id: string
@@ -73,7 +73,7 @@ export default function ClassPerformanceReportClient({ classId }: { classId: str
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-4 md:p-6">
+    <div className="mx-auto min-w-0 max-w-6xl space-y-6 p-4 md:p-6">
       <header className="flex flex-wrap items-start justify-between gap-4 border-b pb-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-800">Báo cáo học tập &amp; chuyên cần</h1>
@@ -81,10 +81,10 @@ export default function ClassPerformanceReportClient({ classId }: { classId: str
             Theo dõi kết quả học tập và chuyên cần của từng học sinh trong lớp.
           </p>
         </div>
-        <Link href={`/gs/lop/${classId}`} className="text-sm text-slate-600 underline hover:text-slate-900">
-          Quay lại lớp
-        </Link>
+        <TutorClassBackLink classId={classId} />
       </header>
+
+      <TutorClassNavigation classId={classId} active="report" />
 
       {errorMessage && (
         <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
@@ -97,7 +97,7 @@ export default function ClassPerformanceReportClient({ classId }: { classId: str
           Chưa có dữ liệu thống kê cho lớp học này.
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border bg-white shadow-sm">
+        <div className="min-w-0 max-w-full overflow-x-auto rounded-xl border bg-white shadow-sm">
           <table className="w-full min-w-[980px] border-collapse text-left text-sm">
             <thead>
               <tr className="border-b bg-slate-50 font-semibold text-slate-600">

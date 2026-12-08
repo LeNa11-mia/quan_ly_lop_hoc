@@ -2,8 +2,9 @@
 
 import Link from 'next/link'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { ArrowLeft, ChevronLeft, ChevronRight, Clock3, Info, Save, Users } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Clock3, Info, Save, Users } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+import { TutorClassBackLink, TutorClassNavigation } from '@/components/TutorClassNavigation'
 
 type SessionStatus = 'scheduled' | 'completed' | 'cancelled' | 'rescheduled'
 type AttendanceStatus = 'present' | 'absent' | 'late'
@@ -290,13 +291,7 @@ export default function AttendanceCalendarClient({ classId }: { classId: string 
 
           <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3.5">
-              <Link
-                href={`/gs/lop/${classId}`}
-                aria-label="Quay lại lớp"
-                className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-emerald-200/80 bg-white text-slate-600 shadow-xs transition hover:bg-emerald-50"
-              >
-                <ArrowLeft className="h-4 w-4" />
-              </Link>
+              <TutorClassBackLink classId={classId} />
               <div>
                 <p className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-700">
                   {classInfo.name}
@@ -318,6 +313,8 @@ export default function AttendanceCalendarClient({ classId }: { classId: string 
             </button>
           </div>
         </header>
+
+        <TutorClassNavigation classId={classId} active="attendance" />
 
         {errorMessage && (
           <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">

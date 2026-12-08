@@ -17,6 +17,7 @@ interface ClassForm {
   grade: string
   feePerSession: string
   deliveryMode: 'online' | 'offline'
+  location: string
   meetLink: string
   showOfflineMeet: boolean
   startDate: string
@@ -75,6 +76,14 @@ function getErrorMessage(error: unknown) {
   return String(error)
 }
 
+function isValidHttpUrl(value: string) {
+  try {
+    return ['http:', 'https:'].includes(new URL(value).protocol)
+  } catch {
+    return false
+  }
+}
+
 export default function CreateClassPage() {
   const router = useRouter()
   const supabase = useMemo(() => createClient(), [])
@@ -83,6 +92,7 @@ export default function CreateClassPage() {
     grade: '7',
     feePerSession: '150000',
     deliveryMode: 'online',
+    location: '',
     meetLink: '',
     showOfflineMeet: false,
     startDate: '',
@@ -128,6 +138,11 @@ export default function CreateClassPage() {
     return buildSessionDates(form.startDate, form.weekdays)
   }, [form.startDate, form.weekdays])
 
+  const gradeCurricula = useMemo(
+    () => curricula.filter((curriculum) => curriculum.grade_level === null || curriculum.grade_level === Number(form.grade)),
+    [curricula, form.grade],
+  )
+
   const selectedCurriculum = curricula.find((curriculum) => curriculum.id === form.curriculumId)
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -159,6 +174,7 @@ export default function CreateClassPage() {
           start_date: form.startDate,
           is_online: form.deliveryMode === 'online',
           delivery_mode: form.deliveryMode,
+          location: form.location.trim() || null,
           meet_link: form.meetLink.trim() || null,
           invite_code: generateInviteCode(form.name),
         })
@@ -285,7 +301,7 @@ export default function CreateClassPage() {
                 Khối
                 <select
                   value={form.grade}
-                  onChange={(event) => setForm((current) => ({ ...current, grade: event.target.value }))}
+                  onChange={(event) => setForm((current) => ({ ...current, grade: event.target.value, curriculumId: '' }))}
                   className="w-full rounded-full border border-emerald-200/90 bg-white px-4 py-2.5 text-sm font-normal text-slate-800 outline-none focus:border-emerald-500"
                 >
                   {Array.from({ length: 12 }, (_, index) => String(index + 1)).map((grade) => (
@@ -304,13 +320,16 @@ export default function CreateClassPage() {
                   className="w-full rounded-full border border-emerald-200/90 bg-white px-4 py-2.5 text-sm font-normal text-slate-800 outline-none focus:border-emerald-500 disabled:bg-slate-50"
                 >
                   <option value="">{loadingCurricula ? 'Đang tải giáo trình...' : 'Không áp dụng giáo trình'}</option>
-                  {curricula.map((curriculum) => (
+                  {gradeCurricula.map((curriculum) => (
                     <option key={curriculum.id} value={curriculum.id}>
                       {curriculum.title}
-                      {curriculum.grade_level ? ` · Khối ${curriculum.grade_level}` : ''}
+                      {curriculum.grade_level !== null ? ` · Khối ${curriculum.grade_level}` : ' · Dùng chung'}
                     </option>
                   ))}
                 </select>
+                {gradeCurricula.length === 0 && !loadingCurricula && (
+                  <p className="mt-1 text-[11px] font-medium text-amber-700">Chưa có giáo trình mẫu cho khối {form.grade}. Bạn vẫn có thể tạo lớp theo lịch tuần.</p>
+                )}
               </label>
             </div>
           </div>
@@ -334,6 +353,18 @@ export default function CreateClassPage() {
                 </button>
               ))}
             </div>
+            {form.deliveryMode === 'offline' && (
+              <label className="block space-y-1.5 text-xs font-bold text-slate-600">
+                Địa chỉ / phòng học
+                <input
+                  type="text"
+                  value={form.location}
+                  onChange={(event) => setForm((current) => ({ ...current, location: event.target.value }))}
+                  placeholder="Ví dụ: 12 Nguyễn Trãi, phòng 204"
+                  className="w-full rounded-full border border-emerald-200/90 bg-white px-4 py-2.5 text-sm font-normal text-slate-800 outline-none focus:border-emerald-500"
+                />
+              </label>
+            )}
             {(form.deliveryMode === 'online' || form.showOfflineMeet) && (
               <label className="block space-y-1.5 text-xs font-bold text-slate-600">
                 Link Google Meet {form.deliveryMode === 'offline' && <span className="font-normal">(tùy chọn)</span>}
@@ -473,8 +504,12 @@ export default function CreateClassPage() {
                 </dd>
               </div>
               <div className="flex justify-between gap-3 py-2.5">
-                <dt className="text-slate-500">Meet</dt>
-                <dd className="font-bold text-slate-800">{form.meetLink ? 'Đã thêm link' : 'Chưa thêm link'}</dd>
+                <dt className="text-slate-500">{form.deliveryMode === 'offline' ? 'Địa điểm' : 'Meet'}</dt>
+                <dd className="max-w-[65%] truncate text-right font-bold text-slate-800">
+                  {form.deliveryMode === 'offline'
+                    ? form.location || 'Chưa thêm địa điểm'
+                    : isValidHttpUrl(form.meetLink) ? 'Đã thêm link' : form.meetLink ? 'Link chưa hợp lệ' : 'Chưa thêm link'}
+                </dd>
               </div>
             </dl>
           </section>

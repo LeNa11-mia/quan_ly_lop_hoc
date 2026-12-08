@@ -21,6 +21,7 @@ interface ClassData {
   grade: string
   fee_per_session: number
   delivery_mode: 'online' | 'offline'
+  location: string | null
   meet_link: string | null
   lessons_unlocked: boolean
 }
@@ -57,7 +58,7 @@ export default function StudentClassDetailClient({ classId }: { classId: string 
 
       const { data: cls, error: classError } = await supabase
         .from('classes')
-        .select('id, name, grade, fee_per_session, delivery_mode, meet_link, lessons_unlocked')
+        .select('id, name, grade, fee_per_session, delivery_mode, location, meet_link, lessons_unlocked')
         .eq('id', classId)
         .single()
       if (classError) throw classError
@@ -258,7 +259,7 @@ export default function StudentClassDetailClient({ classId }: { classId: string 
         <div className="student-class-toolbar">
           {classData.delivery_mode === 'online' && classData.meet_link ? (
             <a href={classData.meet_link} target="_blank" rel="noreferrer" className="student-meet-primary"><Video size={14} /> Tham gia Google Meet <ArrowUpRight size={13} /></a>
-          ) : <span className="student-offline-note"><CalendarDays size={14} /> Lớp học trực tiếp</span>}
+          ) : <span className="student-offline-note"><CalendarDays size={14} /> {classData.location || 'Lớp học trực tiếp'}</span>}
           <nav className="student-class-tabs" aria-label="Thông tin lớp học">
             <a href="#sessions" className="active"><BookOpen size={13} /> Bài học</a>
             <Link href={`/hs/lop/${classId}/hoc-phi`}><CreditCard size={13} /> Học phí</Link>

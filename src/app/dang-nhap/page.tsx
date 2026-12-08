@@ -35,7 +35,7 @@ export default function LoginPage() {
         .from('profiles')
         .select('role')
         .eq('id', data.user.id)
-        .single()
+        .maybeSingle()
 
       const userRole = profile?.role || data.user.user_metadata?.role
       router.push(userRole === 'admin' || userRole === 'tutor' ? '/gs/dashboard' : '/hs/trang-chu')
