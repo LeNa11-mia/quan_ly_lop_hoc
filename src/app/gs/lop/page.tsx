@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Archive, ArrowUpRight, BookOpen, CalendarDays, MapPin, Plus, Search, Sprout, Video } from 'lucide-react'
+import { Archive, ArrowUpRight, BookOpen, CalendarDays, MapPin, Plus, Search, Sprout, Trash2, Video } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 
 interface TutorClass {
@@ -82,7 +82,10 @@ export default function TutorClassesPage() {
   const [classes, setClasses] = useState<ClassCard[]>([])
   const [loading, setLoading] = useState(true)
   const [loadingClassId, setLoadingClassId] = useState<string | null>(null)
+  const [deletingClass, setDeletingClass] = useState<ClassCard | null>(null)
+  const [deletingInProgress, setDeletingInProgress] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [successMessage, setSuccessMessage] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [showArchived, setShowArchived] = useState(false)
   const [todayLabel, setTodayLabel] = useState('')
@@ -149,7 +152,9 @@ export default function TutorClassesPage() {
 
   useEffect(() => {
     let cancelled = false
-    setTodayLabel(new Intl.DateTimeFormat('vi-VN', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date()))
+    const timer = window.setTimeout(() => {
+      setTodayLabel(new Intl.DateTimeFormat('vi-VN', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date()))
+    }, 0)
     const load = async () => {
       try {
         await loadClasses()
@@ -161,6 +166,7 @@ export default function TutorClassesPage() {
     }
     void load()
     return () => {
+      window.clearTimeout(timer)
       cancelled = true
     }
   }, [loadClasses])
@@ -176,6 +182,7 @@ export default function TutorClassesPage() {
   const handleToggleArchive = async (item: ClassCard) => {
     setLoadingClassId(item.id)
     setError(null)
+    setSuccessMessage(null)
     try {
       const { error: updateError } = await supabase
         .from('classes')
@@ -189,6 +196,27 @@ export default function TutorClassesPage() {
       setError(`Không thể ${item.is_archived ? 'khôi phục' : 'lưu trữ'} lớp: ${getErrorMessage(updateError)}`)
     } finally {
       setLoadingClassId(null)
+    }
+  }
+
+  const handleConfirmDelete = async () => {
+    if (!deletingClass || deletingInProgress) return
+    setDeletingInProgress(true)
+    setError(null)
+    setSuccessMessage(null)
+    try {
+      const { error: deleteError } = await supabase
+        .from('classes')
+        .delete()
+        .eq('id', deletingClass.id)
+      if (deleteError) throw deleteError
+      setClasses((current) => current.filter((classItem) => classItem.id !== deletingClass.id))
+      setSuccessMessage(`Đã xóa lớp "${deletingClass.name}".`)
+      setDeletingClass(null)
+    } catch (deleteError) {
+      setError(`Không thể xóa lớp: ${getErrorMessage(deleteError)}`)
+    } finally {
+      setDeletingInProgress(false)
     }
   }
 
@@ -220,6 +248,7 @@ export default function TutorClassesPage() {
       </header>
 
       {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
+      {successMessage && <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{successMessage}</div>}
 
       <div className="flex flex-col gap-2 rounded-3xl border border-white/70 bg-white/75 p-2 shadow-sm backdrop-blur-md sm:flex-row sm:items-center sm:justify-between sm:rounded-full">
         <div className="flex gap-1">
@@ -295,11 +324,17 @@ export default function TutorClassesPage() {
                     </div>
                   </div>
 
-                  <div className="mt-4 flex items-center justify-between gap-3 border-t border-slate-100 pt-3">
-                    <button type="button" onClick={() => void handleToggleArchive(item)} disabled={loadingClassId === item.id} className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-3 py-1.5 text-[10px] font-semibold text-slate-500 transition hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-800 disabled:opacity-50">
-                      <Archive className="h-3 w-3" />
-                      {loadingClassId === item.id ? 'Đang lưu...' : item.is_archived ? 'Khôi phục' : 'Lưu trữ'}
-                    </button>
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button type="button" onClick={() => void handleToggleArchive(item)} disabled={loadingClassId === item.id} className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-3 py-1.5 text-[10px] font-semibold text-slate-500 transition hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-800 disabled:opacity-50">
+                        <Archive className="h-3 w-3" />
+                        {loadingClassId === item.id ? 'Đang lưu...' : item.is_archived ? 'Khôi phục' : 'Lưu trữ'}
+                      </button>
+                      <button type="button" onClick={() => setDeletingClass(item)} disabled={loadingClassId === item.id} className="inline-flex items-center gap-1.5 rounded-full border border-rose-200 px-3 py-1.5 text-[10px] font-semibold text-rose-600 transition hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50">
+                        <Trash2 className="h-3 w-3" />
+                        Xóa lớp
+                      </button>
+                    </div>
                     <Link href={'/gs/lop/' + item.id} className="inline-flex items-center gap-1.5 rounded-full bg-[#14532d] px-3.5 py-1.5 text-[10px] font-bold text-white shadow-sm transition hover:bg-emerald-800">
                       Mở chi tiết lớp <ArrowUpRight className="h-3 w-3" />
                     </Link>
@@ -317,6 +352,42 @@ export default function TutorClassesPage() {
             <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300/80 bg-emerald-100 px-3 py-1.5 text-[10px] font-bold text-emerald-900"><Plus className="h-3 w-3" />Tạo lớp ngay</span>
           </Link>}
         </>
+      )}
+      {deletingClass && (
+        <div role="dialog" aria-modal="true" aria-labelledby="delete-class-title" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-3xl border border-rose-100 bg-white p-6 shadow-xl">
+            <div className="flex items-center gap-3">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-rose-100 text-rose-600">
+                <Trash2 className="h-5 w-5" />
+              </span>
+              <div>
+                <h2 id="delete-class-title" className="text-base font-extrabold text-slate-900">Xóa vĩnh viễn lớp học?</h2>
+                <p className="text-xs text-slate-500">Hành động này không thể hoàn tác.</p>
+              </div>
+            </div>
+            <p className="mt-4 text-sm leading-relaxed text-slate-600">
+              Bạn có chắc chắn muốn xóa lớp <span className="font-bold text-slate-900">{deletingClass.name}</span>? Toàn bộ buổi học, điểm danh, tài liệu, học phí và đề kiểm tra thuộc lớp này sẽ bị xóa vĩnh viễn.
+            </p>
+            <div className="mt-6 flex justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setDeletingClass(null)}
+                disabled={deletingInProgress}
+                className="rounded-full border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirmDelete()}
+                disabled={deletingInProgress}
+                className="rounded-full bg-rose-600 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-rose-700 disabled:opacity-50"
+              >
+                {deletingInProgress ? 'Đang xóa...' : 'Xóa vĩnh viễn'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   )

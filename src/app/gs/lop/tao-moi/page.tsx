@@ -22,6 +22,7 @@ interface ClassForm {
   showOfflineMeet: boolean
   startDate: string
   startTime: string
+  totalSessions: string
   weekdays: number[]
   curriculumId: string
 }
@@ -54,12 +55,16 @@ function generateInviteCode(className: string) {
   return `${prefix}-${suffix}`
 }
 
-function buildSessionDates(startDate: string, weekdays: number[]) {
+function buildSessionDates(startDate: string, weekdays: number[], totalSessions: number) {
+  const count = Math.floor(totalSessions)
+  if (!startDate || weekdays.length === 0 || !Number.isFinite(count) || count < 1) {
+    return []
+  }
   const dates: string[] = []
   const date = new Date(`${startDate}T12:00:00`)
   const selectedDays = new Set(weekdays)
 
-  while (dates.length < 26) {
+  while (dates.length < count) {
     if (selectedDays.has(date.getDay() === 0 ? 7 : date.getDay())) {
       dates.push(getLocalDateString(date))
     }
@@ -97,6 +102,7 @@ export default function CreateClassPage() {
     showOfflineMeet: false,
     startDate: '',
     startTime: '19:00',
+    totalSessions: '12',
     weekdays: [2, 4],
     curriculumId: '',
   })
@@ -133,10 +139,17 @@ export default function CreateClassPage() {
     }
   }, [supabase])
 
+  const parsedSessionCount = useMemo(() => {
+    const parsed = Number.parseInt(form.totalSessions, 10)
+    if (!Number.isFinite(parsed) || parsed < 1) return 0
+    return Math.min(parsed, 500)
+  }, [form.totalSessions])
+
   const scheduleDates = useMemo(() => {
     if (!form.startDate || form.weekdays.length === 0) return []
-    return buildSessionDates(form.startDate, form.weekdays)
-  }, [form.startDate, form.weekdays])
+    const count = form.curriculumId ? 1 : parsedSessionCount
+    return buildSessionDates(form.startDate, form.weekdays, count)
+  }, [form.startDate, form.weekdays, form.curriculumId, parsedSessionCount])
 
   const gradeCurricula = useMemo(
     () => curricula.filter((curriculum) => curriculum.grade_level === null || curriculum.grade_level === Number(form.grade)),
@@ -149,6 +162,10 @@ export default function CreateClassPage() {
     event.preventDefault()
     if (!form.weekdays.length) {
       setError('Chọn ít nhất một ngày học trong tuần.')
+      return
+    }
+    if (!form.curriculumId && parsedSessionCount < 1) {
+      setError('Số buổi học phải lớn hơn hoặc bằng 1.')
       return
     }
     if (scheduleDates.length === 0) {
@@ -403,7 +420,7 @@ export default function CreateClassPage() {
             <div>
               <h2 className="text-sm font-extrabold text-slate-800">Lịch học hằng tuần</h2>
               <p className="mt-1 text-xs text-slate-500">
-                Chọn ngày học và giờ bắt đầu. Lịch thường tạo tối đa 26 buổi; nếu áp dụng giáo trình, số buổi theo giáo trình.
+                Chọn ngày học, giờ bắt đầu và số buổi muốn tạo. Nếu áp dụng giáo trình, số buổi sẽ lấy theo giáo trình.
               </p>
             </div>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -423,7 +440,7 @@ export default function CreateClassPage() {
                 </button>
               ))}
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-3">
               <label className="space-y-1.5 text-xs font-bold text-slate-600">
                 Giờ học
                 <input
@@ -442,6 +459,21 @@ export default function CreateClassPage() {
                   value={form.startDate}
                   onChange={(event) => setForm((current) => ({ ...current, startDate: event.target.value }))}
                   className="w-full rounded-full border border-emerald-200/90 bg-white px-4 py-2.5 text-sm font-normal text-slate-800 outline-none focus:border-emerald-500"
+                />
+              </label>
+              <label className="space-y-1.5 text-xs font-bold text-slate-600">
+                Số buổi học
+                <input
+                  type="number"
+                  required={!form.curriculumId}
+                  disabled={Boolean(form.curriculumId)}
+                  min="1"
+                  max="500"
+                  step="1"
+                  value={form.totalSessions}
+                  onChange={(event) => setForm((current) => ({ ...current, totalSessions: event.target.value }))}
+                  placeholder="Ví dụ: 30"
+                  className="w-full rounded-full border border-emerald-200/90 bg-white px-4 py-2.5 text-sm font-normal text-slate-800 outline-none focus:border-emerald-500 disabled:bg-slate-50 disabled:text-slate-400"
                 />
               </label>
             </div>
@@ -475,7 +507,7 @@ export default function CreateClassPage() {
             </Link>
             <button
               type="submit"
-              disabled={loading || Boolean(createdClassId) || !form.startDate || !form.weekdays.length}
+              disabled={loading || Boolean(createdClassId) || !form.startDate || !form.weekdays.length || (!form.curriculumId && parsedSessionCount < 1)}
               className="flex-1 rounded-full bg-emerald-600 px-6 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-50"
             >
               {loading ? 'Đang tạo lớp và lịch...' : 'Tạo lớp'}
