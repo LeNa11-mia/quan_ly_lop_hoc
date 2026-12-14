@@ -1,10 +1,11 @@
 'use client'
 
 import Link from 'next/link'
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { ArrowLeft, BookOpen, Clock3, FileText, LockKeyhole, UnlockKeyhole, Video } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { ArrowLeft, BookOpen, Clock3, FileText, LockKeyhole, Plus, Trash2, UnlockKeyhole, Upload, Video, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { isGoogleDriveUrl } from '@/lib/google-drive'
+import { formatFileSize, uploadLessonFiles } from '@/lib/lesson-storage'
 
 interface ClassDetails {
   id: string
@@ -36,6 +37,8 @@ interface ClassMaterial {
   file_path: string | null
   file_size: number | null
   drive_url: string | null
+  session_id: string | null
+  material_type: 'document' | 'homework' | null
 }
 
 interface ExamSummary {
@@ -48,8 +51,11 @@ interface ExamSummary {
 interface LessonDetails {
   classData: ClassDetails
   session: SessionDetails
+  sessionNumber: number | null
+  totalSessions: number
   submissionCount: number
-  materials: ClassMaterial[]
+  sessionMaterials: ClassMaterial[]
+  sharedMaterials: ClassMaterial[]
   exams: ExamSummary[]
 }
 
@@ -82,15 +88,23 @@ export default function LessonDetailClient({
   const [homeworkTitle, setHomeworkTitle] = useState('')
   const [homeworkDescription, setHomeworkDescription] = useState('')
   const [homeworkDeadline, setHomeworkDeadline] = useState('')
+  const [homeworkFiles, setHomeworkFiles] = useState<File[]>([])
+  const homeworkFileInputRef = useRef<HTMLInputElement>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
   const [savingUnlock, setSavingUnlock] = useState(false)
   const [downloadingMaterialId, setDownloadingMaterialId] = useState<string | null>(null)
+  const [materialTitle, setMaterialTitle] = useState('')
+  const [materialDriveUrl, setMaterialDriveUrl] = useState('')
+  const [materialType, setMaterialType] = useState<'document' | 'homework'>('document')
+  const [savingMaterial, setSavingMaterial] = useState(false)
+  const [deletingMaterialId, setDeletingMaterialId] = useState<string | null>(null)
 
   const fetchLessonDetails = useCallback(async () => {
     const [
       { data: classData, error: classError },
       { data: session, error: sessionError },
+      { data: allSessions, error: allSessionsError },
       { count: submissionCount, error: submissionsError },
       { data: materialRows, error: materialsError },
       { data: sharedMaterialRows, error: sharedMaterialsError },
@@ -108,19 +122,25 @@ export default function LessonDetailClient({
           .eq('class_id', classId)
           .maybeSingle(),
         supabase
+          .from('sessions')
+          .select('id, session_date, created_at')
+          .eq('class_id', classId)
+          .order('session_date', { ascending: true })
+          .order('created_at', { ascending: true }),
+        supabase
           .from('student_submissions')
           .select('id', { count: 'exact', head: true })
           .eq('class_id', classId)
           .eq('lesson_id', lessonId),
         supabase
           .from('class_lessons')
-          .select('id, title, file_name, file_path, file_size, drive_url')
+          .select('id, title, file_name, file_path, file_size, drive_url, session_id, material_type')
           .eq('class_id', classId)
           .eq('session_id', lessonId)
           .order('created_at', { ascending: true }),
         supabase
           .from('class_lessons')
-          .select('id, title, file_name, file_path, file_size, drive_url')
+          .select('id, title, file_name, file_path, file_size, drive_url, session_id, material_type')
           .eq('class_id', classId)
           .is('session_id', null)
           .order('created_at', { ascending: true }),
@@ -134,17 +154,24 @@ export default function LessonDetailClient({
 
     if (classError) throw classError
     if (sessionError) throw sessionError
+    if (allSessionsError) throw allSessionsError
     if (submissionsError) throw submissionsError
     if (materialsError) throw materialsError
     if (sharedMaterialsError) throw sharedMaterialsError
     if (examsError) throw examsError
     if (!classData || !session) throw new Error('Không tìm thấy buổi học trong lớp này.')
 
+    const orderedSessions = allSessions ?? []
+    const sessionIndex = orderedSessions.findIndex((item) => item.id === lessonId)
+
     return {
       classData: classData as ClassDetails,
       session: session as SessionDetails,
+      sessionNumber: sessionIndex >= 0 ? sessionIndex + 1 : null,
+      totalSessions: orderedSessions.length,
       submissionCount: submissionCount ?? 0,
-      materials: [...(materialRows ?? []), ...(sharedMaterialRows ?? [])] as ClassMaterial[],
+      sessionMaterials: (materialRows ?? []) as ClassMaterial[],
+      sharedMaterials: (sharedMaterialRows ?? []) as ClassMaterial[],
       exams: (examRows ?? []) as ExamSummary[],
     }
   }, [classId, lessonId, supabase])
@@ -177,6 +204,15 @@ export default function LessonDetailClient({
     }
   }, [fetchLessonDetails])
 
+  const handleSelectHomeworkFiles = (event: ChangeEvent<HTMLInputElement>) => {
+    const picked = Array.from(event.target.files ?? [])
+    if (picked.length === 0) return
+    setHomeworkFiles((current) => [...current, ...picked])
+    if (homeworkFileInputRef.current) homeworkFileInputRef.current.value = ''
+    setErrorMessage(null)
+    setSuccessMessage(null)
+  }
+
   const handleSaveHomework = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setSavingHomework(true)
@@ -193,12 +229,33 @@ export default function LessonDetailClient({
 
       if (error) throw error
 
+      const uploadedCount = homeworkFiles.length
+      if (uploadedCount > 0) {
+        const { data: userData, error: userError } = await supabase.auth.getUser()
+        if (userError) throw userError
+        if (!userData.user) throw new Error('Vui lòng đăng nhập lại.')
+
+        await uploadLessonFiles({
+          supabase,
+          classId,
+          sessionId: lessonId,
+          files: homeworkFiles,
+          materialType: 'homework',
+          userId: userData.user.id,
+        })
+        setHomeworkFiles([])
+      }
+
       const details = await fetchLessonDetails()
       setLessonDetails(details)
       setHomeworkTitle(details.session.homework_title ?? '')
       setHomeworkDescription(details.session.homework_description ?? '')
       setHomeworkDeadline(toLocalDateTimeInput(details.session.homework_deadline))
-      setSuccessMessage('Đã lưu bài tập và hạn nộp.')
+      setSuccessMessage(
+        uploadedCount > 0
+          ? `Đã lưu bài tập và tải lên ${uploadedCount} file đính kèm.`
+          : 'Đã lưu bài tập và hạn nộp.',
+      )
     } catch (error) {
       setErrorMessage(`Không thể lưu bài tập: ${getErrorMessage(error)}`)
     } finally {
@@ -262,11 +319,87 @@ export default function LessonDetailClient({
     }
   }
 
+  const handleAddMaterial = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const driveUrl = materialDriveUrl.trim()
+    if (!isGoogleDriveUrl(driveUrl)) {
+      setErrorMessage('Vui lòng nhập đường dẫn Google Drive hoặc Google Docs hợp lệ (https://).')
+      return
+    }
+
+    setSavingMaterial(true)
+    setErrorMessage(null)
+    setSuccessMessage(null)
+
+    try {
+      const { data: userData, error: userError } = await supabase.auth.getUser()
+      if (userError) throw userError
+      if (!userData.user) throw new Error('Vui lòng đăng nhập lại.')
+
+      const { error: insertError } = await supabase.from('class_lessons').insert({
+        class_id: classId,
+        session_id: lessonId,
+        material_type: materialType,
+        title: materialTitle.trim() || (materialType === 'homework' ? 'Tài liệu BTVN' : 'Tài liệu buổi học'),
+        drive_url: driveUrl,
+        uploaded_by: userData.user.id,
+      })
+      if (insertError) throw insertError
+
+      const details = await fetchLessonDetails()
+      setLessonDetails(details)
+      setMaterialTitle('')
+      setMaterialDriveUrl('')
+      setMaterialType('document')
+      setSuccessMessage('Đã thêm tài liệu vào buổi học.')
+    } catch (error) {
+      setErrorMessage(`Không thể thêm tài liệu: ${getErrorMessage(error)}`)
+    } finally {
+      setSavingMaterial(false)
+    }
+  }
+
+  const handleDeleteMaterial = async (material: ClassMaterial) => {
+    setDeletingMaterialId(material.id)
+    setErrorMessage(null)
+    setSuccessMessage(null)
+
+    try {
+      if (material.file_path) {
+        const { error: fileError } = await supabase.storage
+          .from('class-lessons')
+          .remove([material.file_path])
+        if (fileError) throw fileError
+      }
+
+      const { error: deleteError } = await supabase
+        .from('class_lessons')
+        .delete()
+        .eq('id', material.id)
+      if (deleteError) throw deleteError
+
+      setLessonDetails((current) =>
+        current
+          ? {
+              ...current,
+              sessionMaterials: current.sessionMaterials.filter((item) => item.id !== material.id),
+              sharedMaterials: current.sharedMaterials.filter((item) => item.id !== material.id),
+            }
+          : current,
+      )
+      setSuccessMessage('Đã xóa tài liệu khỏi buổi học.')
+    } catch (error) {
+      setErrorMessage(`Không thể xóa tài liệu: ${getErrorMessage(error)}`)
+    } finally {
+      setDeletingMaterialId(null)
+    }
+  }
+
   if (loading) {
     return <div className="mx-auto max-w-6xl rounded-3xl border border-emerald-100 bg-white/80 p-6 text-sm font-medium text-slate-500 shadow-sm">Đang tải thông tin buổi học...</div>
   }
 
-  if (errorMessage || !lessonDetails) {
+  if (!lessonDetails) {
     return (
       <div className="mx-auto max-w-3xl space-y-4 p-4">
         <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 shadow-sm">
@@ -279,7 +412,7 @@ export default function LessonDetailClient({
     )
   }
 
-  const { classData, session } = lessonDetails
+  const { classData, session, sessionNumber, totalSessions } = lessonDetails
 
   const statusLabel = session.session_status === 'completed'
     ? 'Đã diễn ra'
@@ -317,10 +450,17 @@ export default function LessonDetailClient({
             <ArrowLeft className="h-4 w-4" />
           </Link>
           <div className="min-w-0 flex-1">
-            <p className="text-xs font-bold text-emerald-700">
-              {classData.name} · Khối {classData.grade} · {statusLabel}
-            </p>
-            <h1 className="mt-1 text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">
+            <div className="flex flex-wrap items-center gap-2">
+              {sessionNumber !== null && (
+                <span className="inline-flex items-center rounded-full bg-emerald-600 px-3 py-0.5 text-xs font-extrabold text-white shadow-xs">
+                  Đang ở Buổi {sessionNumber} / {totalSessions}
+                </span>
+              )}
+              <p className="text-xs font-bold text-emerald-700">
+                {classData.name} · Khối {classData.grade} · {statusLabel}
+              </p>
+            </div>
+            <h1 className="mt-1.5 text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">
               {session.title}
             </h1>
             <p className="mt-1 text-xs font-medium text-slate-500">
@@ -361,54 +501,155 @@ export default function LessonDetailClient({
 
       <div className="grid items-start gap-5 xl:grid-cols-2">
         <div className="space-y-5">
-          <section className="space-y-3 rounded-3xl border border-sky-200/80 bg-gradient-to-br from-sky-50/70 via-white/95 to-blue-50/60 p-5 shadow-sm backdrop-blur-md">
+          <section className="space-y-4 rounded-3xl border border-sky-200/80 bg-gradient-to-br from-sky-50/70 via-white/95 to-blue-50/60 p-5 shadow-sm backdrop-blur-md">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className="text-base font-extrabold text-slate-900">Tài liệu buổi học</h2>
-                <p className="mt-1 text-xs text-slate-500">Tài liệu của buổi này và tài liệu dùng chung của lớp.</p>
+                <h2 className="text-base font-extrabold text-slate-900">
+                  Tài liệu {sessionNumber !== null ? `Buổi ${sessionNumber}` : 'buổi học'}
+                </h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  Thêm và quản lý tài liệu bài giảng, tài liệu BTVN cho buổi này.
+                </p>
               </div>
               <span className="grid h-9 w-9 shrink-0 place-items-center rounded-2xl bg-sky-100 text-sky-700">
                 <BookOpen className="h-4 w-4" />
               </span>
             </div>
-            {lessonDetails.materials.length === 0 ? (
+
+            <form onSubmit={handleAddMaterial} className="space-y-2.5 rounded-2xl border border-sky-200/70 bg-white/90 p-3.5">
+              <p className="text-xs font-bold text-sky-800">
+                + Thêm tài liệu vào {sessionNumber !== null ? `Buổi ${sessionNumber}` : 'buổi học này'}
+              </p>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <input
+                  type="text"
+                  value={materialTitle}
+                  onChange={(event) => setMaterialTitle(event.target.value)}
+                  placeholder="Tên tài liệu (VD: Slide bài giảng)"
+                  className="sm:col-span-2 rounded-full border border-sky-200 bg-white px-3.5 py-2 text-sm outline-none focus:border-sky-500"
+                />
+                <select
+                  value={materialType}
+                  onChange={(event) => setMaterialType(event.target.value as 'document' | 'homework')}
+                  aria-label="Loại tài liệu"
+                  className="rounded-full border border-sky-200 bg-white px-3.5 py-2 text-sm outline-none focus:border-sky-500"
+                >
+                  <option value="document">Tài liệu buổi học</option>
+                  <option value="homework">Tài liệu BTVN</option>
+                </select>
+              </div>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  type="url"
+                  required
+                  value={materialDriveUrl}
+                  onChange={(event) => setMaterialDriveUrl(event.target.value)}
+                  placeholder="https://drive.google.com/... hoặc https://docs.google.com/..."
+                  className="flex-1 rounded-full border border-sky-200 bg-white px-3.5 py-2 text-sm outline-none focus:border-sky-500"
+                />
+                <button
+                  type="submit"
+                  disabled={savingMaterial || !materialDriveUrl.trim()}
+                  className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-sky-600 px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-sky-700 disabled:opacity-50"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  {savingMaterial ? 'Đang thêm...' : 'Thêm tài liệu'}
+                </button>
+              </div>
+            </form>
+
+            {lessonDetails.sessionMaterials.length === 0 ? (
               <p className="rounded-2xl border border-dashed border-sky-200/80 bg-white/80 p-3.5 text-sm text-slate-500">
                 Chưa có tài liệu gắn riêng với buổi học này.
               </p>
             ) : (
-              <ul className="divide-y divide-sky-100">
-                {lessonDetails.materials.map((material) => (
+              <ul className="divide-y divide-sky-100 rounded-2xl border border-sky-100 bg-white/85 px-3">
+                {lessonDetails.sessionMaterials.map((material) => (
                   <li key={material.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                     <div className="flex min-w-0 items-center gap-3">
                       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-xs font-bold text-rose-600">
                         <FileText className="h-4 w-4" />
                       </span>
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-bold text-slate-800">{material.title}</p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="truncate text-sm font-bold text-slate-800">{material.title}</p>
+                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            material.material_type === 'homework'
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-sky-100 text-sky-800'
+                          }`}>
+                            {material.material_type === 'homework' ? 'BTVN' : 'Tài liệu'}
+                          </span>
+                        </div>
                         <p className="text-xs text-slate-500">
                           {material.file_name || (material.drive_url ? 'Google Drive' : 'Tài liệu')}
                           {material.file_size ? ` · ${(material.file_size / (1024 * 1024)).toFixed(1)} MB` : ''}
                         </p>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => void handleDownloadMaterial(material)}
-                      disabled={downloadingMaterialId === material.id}
-                      className="rounded-full border border-emerald-200 bg-white px-3.5 py-1.5 text-xs font-bold text-slate-700 transition hover:bg-emerald-50 disabled:opacity-50"
-                    >
-                      {downloadingMaterialId === material.id
-                        ? 'Đang tải...'
-                        : material.drive_url && isGoogleDriveUrl(material.drive_url)
-                          ? 'Mở tài liệu'
-                          : 'Tải xuống'}
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void handleDownloadMaterial(material)}
+                        disabled={downloadingMaterialId === material.id}
+                        className="rounded-full border border-emerald-200 bg-white px-3.5 py-1.5 text-xs font-bold text-slate-700 transition hover:bg-emerald-50 disabled:opacity-50"
+                      >
+                        {downloadingMaterialId === material.id
+                          ? 'Đang tải...'
+                          : material.drive_url && isGoogleDriveUrl(material.drive_url)
+                            ? 'Mở tài liệu'
+                            : 'Tải xuống'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteMaterial(material)}
+                        disabled={deletingMaterialId === material.id}
+                        aria-label="Xóa tài liệu"
+                        className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-white px-3 py-1.5 text-xs font-bold text-rose-600 transition hover:bg-rose-50 disabled:opacity-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        {deletingMaterialId === material.id ? '...' : 'Xóa'}
+                      </button>
+                    </div>
                   </li>
                 ))}
               </ul>
             )}
+
+            {lessonDetails.sharedMaterials.length > 0 && (
+              <div className="space-y-2 border-t border-sky-100 pt-3">
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Tài liệu dùng chung của lớp ({lessonDetails.sharedMaterials.length})
+                </p>
+                <ul className="divide-y divide-sky-100 rounded-2xl border border-sky-100 bg-white/75 px-3">
+                  {lessonDetails.sharedMaterials.map((material) => (
+                    <li key={material.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-slate-700">{material.title}</p>
+                        <p className="text-xs text-slate-500">
+                          {material.file_name || (material.drive_url ? 'Google Drive' : 'Tài liệu chung')}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleDownloadMaterial(material)}
+                        disabled={downloadingMaterialId === material.id}
+                        className="rounded-full border border-sky-200 bg-white px-3 py-1 text-xs font-bold text-slate-700 transition hover:bg-sky-50 disabled:opacity-50"
+                      >
+                        {downloadingMaterialId === material.id
+                          ? 'Đang tải...'
+                          : material.drive_url && isGoogleDriveUrl(material.drive_url)
+                            ? 'Mở tài liệu'
+                            : 'Tải xuống'}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             <Link
-              href={`/gs/lop/${classId}#lesson-materials`}
+              href={`/gs/lop/${classId}#curriculum`}
               className="inline-flex rounded-full border border-sky-200 bg-white px-4 py-2 text-xs font-bold text-sky-700 shadow-xs transition hover:bg-sky-50"
             >
               Quản lý tài liệu lớp
@@ -459,13 +700,109 @@ export default function LessonDetailClient({
                   className="w-full rounded-full border border-emerald-200 bg-white px-4 py-2.5 text-sm outline-none focus:border-emerald-500 sm:max-w-sm"
                 />
               </div>
+              <div className="space-y-2.5">
+                <label htmlFor="homework-files" className="block text-xs font-bold text-slate-700">
+                  File bài tập đính kèm (PDF, Word, ảnh… tối đa 25 MB/file)
+                </label>
+                <label
+                  htmlFor="homework-files"
+                  className="flex cursor-pointer items-center justify-center gap-2 rounded-2xl border border-dashed border-emerald-300 bg-white/90 px-4 py-3 text-xs font-bold text-emerald-700 transition hover:border-emerald-400 hover:bg-emerald-50/60"
+                >
+                  <Upload className="h-4 w-4" />
+                  Chọn file bài tập để tải lên
+                  <input
+                    ref={homeworkFileInputRef}
+                    id="homework-files"
+                    type="file"
+                    multiple
+                    accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.png,.jpg,.jpeg,.webp,.txt,.zip"
+                    onChange={handleSelectHomeworkFiles}
+                    className="sr-only"
+                  />
+                </label>
+
+                {homeworkFiles.length > 0 && (
+                  <ul className="space-y-1.5">
+                    {homeworkFiles.map((file, index) => (
+                      <li
+                        key={`${file.name}-${file.size}-${index}`}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs"
+                      >
+                        <span className="min-w-0 truncate font-semibold text-emerald-900">
+                          {file.name} <span className="font-normal text-emerald-700">({formatFileSize(file.size)})</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setHomeworkFiles((current) => current.filter((_, i) => i !== index))}
+                          aria-label={`Bỏ chọn ${file.name}`}
+                          className="shrink-0 rounded-full p-1 text-emerald-700 hover:bg-emerald-100"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                {(() => {
+                  const attachedHomework = lessonDetails.sessionMaterials.filter(
+                    (material) => material.material_type === 'homework',
+                  )
+                  if (attachedHomework.length === 0) return null
+                  return (
+                    <div className="space-y-1.5 pt-1">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                        File BTVN đã đính kèm ({attachedHomework.length})
+                      </p>
+                      <ul className="divide-y divide-emerald-100 rounded-2xl border border-emerald-200/70 bg-white/90 px-3">
+                        {attachedHomework.map((material) => (
+                          <li key={material.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-xs font-bold text-slate-800">{material.title}</p>
+                              <p className="text-[11px] text-slate-500">
+                                {material.drive_url
+                                  ? 'Google Drive'
+                                  : `${material.file_name || 'File bài tập'}${material.file_size ? ` · ${formatFileSize(material.file_size)}` : ''}`}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => void handleDownloadMaterial(material)}
+                                disabled={downloadingMaterialId === material.id}
+                                className="rounded-full border border-emerald-200 bg-white px-3 py-1 text-[11px] font-bold text-slate-700 hover:bg-emerald-50 disabled:opacity-50"
+                              >
+                                {downloadingMaterialId === material.id
+                                  ? 'Đang tải...'
+                                  : material.drive_url && isGoogleDriveUrl(material.drive_url)
+                                    ? 'Mở'
+                                    : 'Tải xuống'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteMaterial(material)}
+                                disabled={deletingMaterialId === material.id}
+                                aria-label="Xóa file bài tập"
+                                className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                                {deletingMaterialId === material.id ? '...' : 'Xóa'}
+                              </button>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )
+                })()}
+              </div>
               <div className="flex flex-wrap items-center gap-3 pt-1">
                 <button
                   type="submit"
                   disabled={savingHomework}
                   className="rounded-full bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-50"
                 >
-                  {savingHomework ? 'Đang lưu...' : 'Lưu bài tập'}
+                  {savingHomework ? 'Đang lưu...' : homeworkFiles.length > 0 ? `Lưu bài tập & tải lên (${homeworkFiles.length} file)` : 'Lưu bài tập'}
                 </button>
               </div>
             </form>

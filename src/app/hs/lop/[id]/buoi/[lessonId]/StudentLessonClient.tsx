@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'reac
 import { createClient } from '@/lib/supabase/client'
 import { getHomeworkStoragePath } from '@/lib/homework-storage'
 import { isGoogleDriveUrl } from '@/lib/google-drive'
+import { formatFileSize } from '@/lib/lesson-storage'
 
 interface GradeData {
   score: number
@@ -51,11 +52,15 @@ interface ClassMaterial {
   file_path: string | null
   file_size: number | null
   drive_url: string | null
+  session_id: string | null
+  material_type: 'document' | 'homework' | null
 }
 
 interface LessonDetailsData {
   classData: ClassDetails
   session: SessionDetails
+  sessionNumber: number | null
+  totalSessions: number
   materials: ClassMaterial[]
 }
 
@@ -130,6 +135,8 @@ export default function StudentLessonClient({
   const [submission, setSubmission] = useState<SubmissionData | null>(null)
   const [classData, setClassData] = useState<ClassDetails | null>(null)
   const [session, setSession] = useState<SessionDetails | null>(null)
+  const [sessionNumber, setSessionNumber] = useState<number | null>(null)
+  const [totalSessions, setTotalSessions] = useState(0)
   const [materials, setMaterials] = useState<ClassMaterial[]>([])
   const [selectedFiles, setSelectedFiles] = useState<File[]>([])
   const [previews, setPreviews] = useState<string[]>([])
@@ -140,7 +147,11 @@ export default function StudentLessonClient({
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const fetchLessonDetails = useCallback(async (): Promise<LessonDetailsData> => {
-    const [{ data: classRow, error: classError }, { data: sessionRow, error: sessionError }] =
+    const [
+      { data: classRow, error: classError },
+      { data: sessionRow, error: sessionError },
+      { data: allSessions, error: allSessionsError },
+    ] =
       await Promise.all([
         supabase
           .from('classes')
@@ -153,10 +164,17 @@ export default function StudentLessonClient({
           .eq('id', lessonId)
           .eq('class_id', classId)
           .maybeSingle(),
+        supabase
+          .from('sessions')
+          .select('id, session_date, created_at')
+          .eq('class_id', classId)
+          .order('session_date', { ascending: true })
+          .order('created_at', { ascending: true }),
       ])
 
     if (classError) throw classError
     if (sessionError) throw sessionError
+    if (allSessionsError) throw allSessionsError
     if (!classRow || !sessionRow) {
       throw new Error('Không tìm thấy buổi học trong lớp này.')
     }
@@ -164,13 +182,13 @@ export default function StudentLessonClient({
     const [{ data: sessionMaterials, error: sessionMaterialsError }, { data: classMaterials, error: classMaterialsError }] = await Promise.all([
       supabase
         .from('class_lessons')
-        .select('id, title, file_name, file_path, file_size, drive_url')
+        .select('id, title, file_name, file_path, file_size, drive_url, session_id, material_type')
         .eq('class_id', classId)
         .eq('session_id', lessonId)
         .order('created_at', { ascending: false }),
       supabase
         .from('class_lessons')
-        .select('id, title, file_name, file_path, file_size, drive_url')
+        .select('id, title, file_name, file_path, file_size, drive_url, session_id, material_type')
         .eq('class_id', classId)
         .is('session_id', null)
         .order('created_at', { ascending: false }),
@@ -182,9 +200,14 @@ export default function StudentLessonClient({
       ...((classMaterials ?? []) as ClassMaterial[]),
     ]
 
+    const orderedSessions = allSessions ?? []
+    const sessionIndex = orderedSessions.findIndex((item) => item.id === lessonId)
+
     return {
       classData: classRow as ClassDetails,
       session: sessionRow as SessionDetails,
+      sessionNumber: sessionIndex >= 0 ? sessionIndex + 1 : null,
+      totalSessions: orderedSessions.length,
       materials: lessonMaterials,
     }
   }, [classId, lessonId, supabase])
@@ -247,6 +270,8 @@ export default function StudentLessonClient({
           setSubmission(result)
           setClassData(lessonDetails.classData)
           setSession(lessonDetails.session)
+          setSessionNumber(lessonDetails.sessionNumber)
+          setTotalSessions(lessonDetails.totalSessions)
           setMaterials(lessonDetails.materials)
           setErrorMessage(null)
         }
@@ -383,6 +408,11 @@ export default function StudentLessonClient({
     <div className="mx-auto max-w-3xl space-y-5 p-4 pb-8 md:p-6">
       <header className="flex flex-wrap items-start justify-between gap-4 border-b pb-4">
         <div>
+          {sessionNumber !== null && (
+            <span className="mb-1.5 inline-flex items-center rounded-full bg-emerald-600 px-3 py-0.5 text-xs font-bold text-white">
+              Đang ở Buổi {sessionNumber} / {totalSessions}
+            </span>
+          )}
           <h1 className="text-xl font-bold text-slate-800 sm:text-2xl">{session?.title || 'Chi tiết buổi học'}</h1>
           <p className="text-sm text-slate-500">{classData?.name || `Mã lớp: ${classId}`}{session ? ` · ${session.session_date}` : ''}</p>
         </div>
@@ -439,24 +469,75 @@ export default function StudentLessonClient({
             </div>
           )}
 
-          {(session.homework_title || session.homework_description || session.homework_deadline) && (
-            <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-4">
-              <h3 className="font-semibold text-amber-950">
-                {session.homework_title || 'Bài tập về nhà'}
-              </h3>
-              {session.homework_description && (
-                <p className="whitespace-pre-wrap text-sm text-amber-900">
-                  {session.homework_description}
-                </p>
-              )}
-              {session.homework_deadline && (
-                <p className="text-sm font-medium text-amber-900">
-                  Hạn nộp: {new Date(session.homework_deadline).toLocaleString('vi-VN')}
-                  {deadlineHasPassed && !submission && ' · Đã quá hạn, vẫn có thể nộp và sẽ được đánh dấu trễ'}
-                </p>
-              )}
-            </div>
-          )}
+          {(() => {
+            const homeworkAttachments = materials.filter(
+              (material) => material.session_id === lessonId && material.material_type === 'homework',
+            )
+            const hasHomeworkBox = Boolean(
+              session.homework_title ||
+                session.homework_description ||
+                session.homework_deadline ||
+                homeworkAttachments.length > 0,
+            )
+            if (!hasHomeworkBox) return null
+            return (
+              <div className="space-y-2.5 rounded-lg border border-amber-200 bg-amber-50 p-4">
+                <h3 className="font-semibold text-amber-950">
+                  {session.homework_title || 'Bài tập về nhà'}
+                </h3>
+                {session.homework_description && (
+                  <p className="whitespace-pre-wrap text-sm text-amber-900">
+                    {session.homework_description}
+                  </p>
+                )}
+                {session.homework_deadline && (
+                  <p className="text-sm font-medium text-amber-900">
+                    Hạn nộp: {new Date(session.homework_deadline).toLocaleString('vi-VN')}
+                    {deadlineHasPassed && !submission && ' · Đã quá hạn, vẫn có thể nộp và sẽ được đánh dấu trễ'}
+                  </p>
+                )}
+                {homeworkAttachments.length > 0 && (
+                  <div className="space-y-1.5 border-t border-amber-200/80 pt-2.5">
+                    <p className="text-xs font-semibold text-amber-900">
+                      File bài tập đính kèm ({homeworkAttachments.length})
+                    </p>
+                    <ul className="space-y-1.5">
+                      {homeworkAttachments.map((file) => (
+                        <li
+                          key={file.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200/80 bg-white/80 px-3 py-2 text-xs"
+                        >
+                          <span className="min-w-0 truncate font-medium text-amber-950">
+                            📎 {file.title}
+                            {file.file_size ? ` · ${formatFileSize(file.file_size)}` : ''}
+                          </span>
+                          {file.drive_url && isGoogleDriveUrl(file.drive_url) ? (
+                            <a
+                              href={file.drive_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="shrink-0 rounded-md border border-amber-300 bg-white px-2.5 py-1 font-semibold text-amber-900 hover:bg-amber-100"
+                            >
+                              Mở tài liệu
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadMaterial(file)}
+                              disabled={downloadingMaterialId === file.id}
+                              className="shrink-0 rounded-md border border-amber-300 bg-white px-2.5 py-1 font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+                            >
+                              {downloadingMaterialId === file.id ? 'Đang tải...' : 'Tải file bài tập'}
+                            </button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            )
+          })()}
 
           <div className="space-y-3">
             <div>
@@ -479,7 +560,22 @@ export default function StudentLessonClient({
                     className="flex flex-wrap items-center justify-between gap-3 p-3"
                   >
                     <div className="min-w-0">
-                      <p className="break-words text-sm font-medium text-slate-800">{material.title}</p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="break-words text-sm font-medium text-slate-800">{material.title}</p>
+                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          !material.session_id
+                            ? 'bg-slate-100 text-slate-600'
+                            : material.material_type === 'homework'
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-sky-100 text-sky-800'
+                        }`}>
+                          {!material.session_id
+                            ? 'Tài liệu chung'
+                            : material.material_type === 'homework'
+                              ? 'Tài liệu BTVN'
+                              : 'Tài liệu buổi học'}
+                        </span>
+                      </div>
                       <p className="text-xs text-slate-500">{material.drive_url
                         ? 'Google Drive'
                         : `${material.file_name || 'Tài liệu đã tải lên'}${material.file_size ? ` · ${(material.file_size / (1024 * 1024)).toFixed(1)} MB` : ''}`}

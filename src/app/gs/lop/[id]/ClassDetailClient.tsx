@@ -1,18 +1,26 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef, type ChangeEvent } from 'react'
 import Link from 'next/link'
 import { TutorClassNavigation } from '@/components/TutorClassNavigation'
 import {
   BookOpen,
   CalendarDays,
+  ChevronDown,
+  ChevronUp,
+  ClipboardList,
   Copy,
   FileText,
+  Plus,
+  Trash2,
+  Upload,
   Users,
   Wallet,
+  X,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { isGoogleDriveUrl } from '@/lib/google-drive'
+import { formatFileSize, uploadLessonFiles } from '@/lib/lesson-storage'
 
 interface ClassData {
   id: string
@@ -65,7 +73,22 @@ interface Session {
   title: string
   session_date: string
   start_time: string | null
+  end_time?: string | null
   note: string | null
+  homework_title?: string | null
+  homework_description?: string | null
+  homework_deadline?: string | null
+  is_unlocked?: boolean
+  session_status?: 'scheduled' | 'completed' | 'cancelled' | 'rescheduled'
+  created_at?: string
+}
+
+function toLocalDateTimeInput(value: string | null | undefined) {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60000)
+  return localDate.toISOString().slice(0, 16)
 }
 
 interface AttendanceRecord {
@@ -100,9 +123,25 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
   const [savingUnlock, setSavingUnlock] = useState(false)
   const [lessonTitle, setLessonTitle] = useState('')
   const [lessonDriveUrl, setLessonDriveUrl] = useState('')
+  const [lessonSessionId, setLessonSessionId] = useState('')
+  const [lessonMaterialType, setLessonMaterialType] = useState<'document' | 'homework'>('document')
   const [savingLesson, setSavingLesson] = useState(false)
   const [deletingLessonId, setDeletingLessonId] = useState<string | null>(null)
   const [downloadingLessonId, setDownloadingLessonId] = useState<string | null>(null)
+
+  // Buổi học đang mở chi tiết (tài liệu & BTVN)
+  const [expandedSessionId, setExpandedSessionId] = useState<string | null>(null)
+  const [expandedSessionTab, setExpandedSessionTab] = useState<'materials' | 'homework'>('materials')
+  const [sessionMaterialTitle, setSessionMaterialTitle] = useState('')
+  const [sessionMaterialDriveUrl, setSessionMaterialDriveUrl] = useState('')
+  const [sessionMaterialType, setSessionMaterialType] = useState<'document' | 'homework'>('document')
+  const [savingSessionMaterial, setSavingSessionMaterial] = useState(false)
+  const [sessionHwTitle, setSessionHwTitle] = useState('')
+  const [sessionHwDescription, setSessionHwDescription] = useState('')
+  const [sessionHwDeadline, setSessionHwDeadline] = useState('')
+  const [sessionHwFiles, setSessionHwFiles] = useState<File[]>([])
+  const sessionHwFileInputRef = useRef<HTMLInputElement>(null)
+  const [savingSessionHw, setSavingSessionHw] = useState(false)
 
   // Form tạo buổi học
   const [newSessionTitle, setNewSessionTitle] = useState('')
@@ -341,7 +380,9 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
 
       const { error: lessonError } = await supabase.from('class_lessons').insert({
         class_id: classId,
-        title: lessonTitle.trim() || 'Tài liệu',
+        session_id: lessonSessionId || null,
+        material_type: lessonSessionId ? lessonMaterialType : null,
+        title: lessonTitle.trim() || (lessonSessionId && lessonMaterialType === 'homework' ? 'Tài liệu BTVN' : 'Tài liệu'),
         drive_url: driveUrl,
         uploaded_by: userData.user.id,
       })
@@ -357,6 +398,8 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
       setLessons(data || [])
       setLessonTitle('')
       setLessonDriveUrl('')
+      setLessonSessionId('')
+      setLessonMaterialType('document')
       setMsg('Đã thêm liên kết tài liệu vào lớp học.')
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Lỗi không xác định'
@@ -467,7 +510,11 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
       setMsg('Không tìm thấy giáo trình đã chọn.')
       return
     }
-    if (!window.confirm(`Áp dụng "${curriculum.title}"? Các buổi học và tài liệu mẫu sẽ được thêm vào lớp. Mỗi giáo trình chỉ áp dụng một lần cho mỗi lớp.`)) {
+    const willReplaceOldSessions = appliedCurriculumIds.length === 0 && sessions.length > 0
+    const confirmMessage = willReplaceOldSessions
+      ? `Áp dụng "${curriculum.title}"? ${sessions.length} buổi học cũ của lớp sẽ bị xóa và thay thế bằng các buổi học cùng tài liệu mẫu của giáo trình này. Mỗi giáo trình chỉ áp dụng một lần cho mỗi lớp.`
+      : `Áp dụng "${curriculum.title}"? Các buổi học và tài liệu mẫu sẽ được thêm vào lớp. Mỗi giáo trình chỉ áp dụng một lần cho mỗi lớp.`
+    if (!window.confirm(confirmMessage)) {
       return
     }
 
@@ -481,8 +528,14 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
       })
       if (error) throw error
 
+      setExpandedSessionId(null)
+      setActiveSessionId(null)
       await fetchClassInfo()
-      setMsg(`Đã tạo ${data} buổi học từ giáo trình "${curriculum.title}" và đồng bộ tài liệu mẫu.`)
+      setMsg(
+        willReplaceOldSessions
+          ? `Đã thay thế các buổi học cũ bằng ${data} buổi học từ giáo trình "${curriculum.title}" và đồng bộ tài liệu mẫu.`
+          : `Đã tạo ${data} buổi học từ giáo trình "${curriculum.title}" và đồng bộ tài liệu mẫu.`,
+      )
     } catch (err) {
       const message =
         err instanceof Error
@@ -493,6 +546,160 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
       setMsg(`Lỗi áp dụng giáo trình: ${message}`)
     } finally {
       setApplyingCurriculum(false)
+    }
+  }
+
+  const sessionNumberMap = useMemo(() => {
+    const sorted = [...sessions].sort((a, b) => {
+      const dateCompare = a.session_date.localeCompare(b.session_date)
+      if (dateCompare !== 0) return dateCompare
+      const createdCompare = (a.created_at ?? '').localeCompare(b.created_at ?? '')
+      if (createdCompare !== 0) return createdCompare
+      return a.id.localeCompare(b.id)
+    })
+    const map = new Map<string, number>()
+    sorted.forEach((session, idx) => {
+      map.set(session.id, idx + 1)
+    })
+    return map
+  }, [sessions])
+
+  const handleToggleSessionPanel = (session: Session) => {
+    if (expandedSessionId === session.id) {
+      setExpandedSessionId(null)
+      return
+    }
+    setExpandedSessionId(session.id)
+    setExpandedSessionTab('materials')
+    setSessionMaterialTitle('')
+    setSessionMaterialDriveUrl('')
+    setSessionMaterialType('document')
+    setSessionHwTitle(session.homework_title ?? '')
+    setSessionHwDescription(session.homework_description ?? '')
+    setSessionHwDeadline(toLocalDateTimeInput(session.homework_deadline))
+    setSessionHwFiles([])
+    setMsg(null)
+  }
+
+  const handleSelectSessionHwFiles = (event: ChangeEvent<HTMLInputElement>) => {
+    const picked = Array.from(event.target.files ?? [])
+    if (picked.length === 0) return
+    setSessionHwFiles((current) => [...current, ...picked])
+    if (sessionHwFileInputRef.current) sessionHwFileInputRef.current.value = ''
+    setMsg(null)
+  }
+
+  const handleAddSessionMaterial = async (e: React.FormEvent, sessionId: string) => {
+    e.preventDefault()
+    const driveUrl = sessionMaterialDriveUrl.trim()
+    if (!isGoogleDriveUrl(driveUrl)) {
+      setMsg('Vui lòng nhập đường dẫn Google Drive hoặc Google Docs hợp lệ (https://).')
+      return
+    }
+
+    setSavingSessionMaterial(true)
+    setMsg(null)
+
+    try {
+      const { data: userData, error: userError } = await supabase.auth.getUser()
+      if (userError) throw userError
+      if (!userData.user) throw new Error('Vui lòng đăng nhập lại.')
+
+      const { error: lessonError } = await supabase.from('class_lessons').insert({
+        class_id: classId,
+        session_id: sessionId,
+        material_type: sessionMaterialType,
+        title: sessionMaterialTitle.trim() || (sessionMaterialType === 'homework' ? 'Tài liệu BTVN' : 'Tài liệu buổi học'),
+        drive_url: driveUrl,
+        uploaded_by: userData.user.id,
+      })
+      if (lessonError) throw lessonError
+
+      const { data, error: refreshError } = await supabase
+        .from('class_lessons')
+        .select('id, title, file_name, file_path, file_size, drive_url, session_id, material_type, created_at')
+        .eq('class_id', classId)
+        .order('created_at', { ascending: false })
+      if (refreshError) throw refreshError
+
+      setLessons(data || [])
+      setSessionMaterialTitle('')
+      setSessionMaterialDriveUrl('')
+      setSessionMaterialType('document')
+      const sessionNum = sessionNumberMap.get(sessionId)
+      setMsg(`Đã thêm tài liệu vào ${sessionNum ? `Buổi ${sessionNum}` : 'buổi học'}.`)
+    } catch (err) {
+      setMsg(`Lỗi thêm tài liệu buổi học: ${getErrorMessage(err)}`)
+    } finally {
+      setSavingSessionMaterial(false)
+    }
+  }
+
+  const handleSaveSessionHomework = async (e: React.FormEvent, sessionId: string) => {
+    e.preventDefault()
+    setSavingSessionHw(true)
+    setMsg(null)
+
+    try {
+      const nextTitle = sessionHwTitle.trim() || null
+      const nextDescription = sessionHwDescription.trim() || null
+      const nextDeadline = sessionHwDeadline ? new Date(sessionHwDeadline).toISOString() : null
+
+      const { error } = await supabase.rpc('set_session_homework', {
+        p_session_id: sessionId,
+        p_homework_title: nextTitle,
+        p_homework_description: nextDescription,
+        p_homework_deadline: nextDeadline,
+      })
+      if (error) throw error
+
+      const uploadedCount = sessionHwFiles.length
+      if (uploadedCount > 0) {
+        const { data: userData, error: userError } = await supabase.auth.getUser()
+        if (userError) throw userError
+        if (!userData.user) throw new Error('Vui lòng đăng nhập lại.')
+
+        await uploadLessonFiles({
+          supabase,
+          classId,
+          sessionId,
+          files: sessionHwFiles,
+          materialType: 'homework',
+          userId: userData.user.id,
+        })
+        setSessionHwFiles([])
+
+        const { data: refreshedLessons, error: refreshError } = await supabase
+          .from('class_lessons')
+          .select('id, title, file_name, file_path, file_size, drive_url, session_id, material_type, created_at')
+          .eq('class_id', classId)
+          .order('created_at', { ascending: false })
+        if (refreshError) throw refreshError
+        setLessons(refreshedLessons || [])
+      }
+
+      setSessions((current) =>
+        current.map((item) =>
+          item.id === sessionId
+            ? {
+                ...item,
+                homework_title: nextTitle,
+                homework_description: nextDescription,
+                homework_deadline: nextDeadline,
+              }
+            : item,
+        ),
+      )
+      const sessionNum = sessionNumberMap.get(sessionId)
+      setMsg(
+        uploadedCount > 0
+          ? `Đã lưu BTVN và tải lên ${uploadedCount} file cho ${sessionNum ? `Buổi ${sessionNum}` : 'buổi học'}.`
+          : `Đã lưu bài tập về nhà cho ${sessionNum ? `Buổi ${sessionNum}` : 'buổi học'}.`,
+      )
+    } catch (err) {
+      setMsg(`Lỗi lưu bài tập về nhà: ${getErrorMessage(err)}`)
+    } finally {
+      setSavingSessionHw(false)
     }
   }
 
@@ -653,7 +860,36 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
             <div><h2 className="font-bold text-slate-800">Buổi học gần đây</h2><p className="mt-1 text-xs text-slate-500">Danh sách buổi học đã lên lịch</p></div>
             <button type="button" onClick={() => setActiveView('sessions')} className="shrink-0 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100">Quản lý buổi học</button>
           </div>
-          {sessions.length ? <div className="divide-y divide-emerald-50">{sessions.slice(0, 4).map((session) => <div key={session.id} className="flex items-center justify-between gap-3 py-3"><div className="min-w-0"><p className="truncate text-sm font-semibold text-slate-700">{session.title}</p><p className="mt-1 text-xs text-slate-500">{session.session_date}</p></div><button type="button" onClick={() => { setActiveView('sessions'); handleOpenAttendance(session.id) }} className="shrink-0 rounded-full border border-emerald-100 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-50">Điểm danh</button></div>)}</div> : <div className="rounded-2xl border border-dashed border-emerald-200 bg-emerald-50/50 p-6 text-center text-sm text-slate-500">Lớp chưa có buổi học nào.</div>}
+          {sessions.length ? <div className="divide-y divide-emerald-50">{sessions.slice(0, 4).map((session) => {
+            const sessionNum = sessionNumberMap.get(session.id)
+            const sessionMaterialCount = lessons.filter((l) => l.session_id === session.id).length
+            return (
+              <div key={session.id} className="flex items-center justify-between gap-3 py-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveView('sessions')
+                    handleToggleSessionPanel(session)
+                  }}
+                  className="min-w-0 flex-1 text-left group"
+                >
+                  <div className="flex items-center gap-2">
+                    {sessionNum && (
+                      <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
+                        Buổi {sessionNum}
+                      </span>
+                    )}
+                    <p className="truncate text-sm font-semibold text-slate-700 group-hover:text-emerald-800">{session.title}</p>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {session.session_date} · {sessionMaterialCount} tài liệu
+                    {(session.homework_title || session.homework_description) ? ' · Có BTVN' : ''}
+                  </p>
+                </button>
+                <button type="button" onClick={() => { setActiveView('sessions'); handleOpenAttendance(session.id) }} className="shrink-0 rounded-full border border-emerald-100 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-50">Điểm danh</button>
+              </div>
+            )
+          })}</div> : <div className="rounded-2xl border border-dashed border-emerald-200 bg-emerald-50/50 p-6 text-center text-sm text-slate-500">Lớp chưa có buổi học nào.</div>}
         </div>
         <div className="rounded-3xl border border-sky-100 bg-white/80 p-5 shadow-sm backdrop-blur-md">
           <div className="mb-4 flex items-center justify-between gap-3"><div><h2 className="font-bold text-slate-800">Tài liệu lớp học</h2><p className="mt-1 text-xs text-slate-500">{lessons.length} tài liệu · {classData.lessons_unlocked ? 'Đang chia sẻ' : 'Đang khóa'}</p></div><button type="button" onClick={() => setActiveView('sessions')} className="shrink-0 rounded-full bg-sky-50 px-3 py-1.5 text-xs font-bold text-sky-800 hover:bg-sky-100">Mở tài liệu</button></div>
@@ -667,7 +903,362 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
           <div className="rounded-3xl border border-emerald-100 bg-white/80 p-5 shadow-sm backdrop-blur-md">
             <p className="text-xs font-bold uppercase tracking-[0.16em] text-emerald-700">Không gian lớp học</p>
             <h2 className="mt-1 text-xl font-extrabold text-slate-800">Buổi học &amp; Giáo trình</h2>
-            <p className="mt-1 text-sm text-slate-500">Quản lý lịch học, giáo trình mẫu và tài liệu dành cho lớp này.</p>
+            <p className="mt-1 text-sm text-slate-500">Ấn vào từng buổi học để mở tài liệu buổi học, bài tập về nhà (BTVN) và điểm danh.</p>
+          </div>
+
+          <div id="sessions" className="space-y-4 rounded-3xl border border-emerald-100 bg-white/80 p-5 shadow-sm backdrop-blur-md">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-bold text-slate-800 text-lg">Danh sách buổi học ({sessions.length})</h2>
+                <p className="text-xs text-slate-500">Nhấn vào buổi học để thêm tài liệu và quản lý BTVN của buổi đó.</p>
+              </div>
+              {expandedSessionId && (() => {
+                const current = sessions.find((item) => item.id === expandedSessionId)
+                const num = sessionNumberMap.get(expandedSessionId)
+                if (!current) return null
+                return (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800">
+                    Đang mở: {num ? `Buổi ${num}/${sessions.length}` : 'Buổi học'} · {current.title}
+                  </span>
+                )
+              })()}
+            </div>
+            {sessions.length === 0 ? (
+              <p className="text-sm text-slate-500 py-4 text-center">Chưa có buổi học nào được tạo.</p>
+            ) : (
+              <div className="space-y-3">
+                {sessions.map((s) => {
+                  const sessionNum = sessionNumberMap.get(s.id)
+                  const sessionLessons = lessons.filter((lesson) => lesson.session_id === s.id)
+                  const isExpanded = expandedSessionId === s.id
+                  const hasHomework = Boolean(s.homework_title || s.homework_description || s.homework_deadline)
+
+                  return (
+                    <div
+                      key={s.id}
+                      className={`overflow-hidden rounded-2xl border transition ${
+                        isExpanded
+                          ? 'border-emerald-300 bg-white shadow-sm ring-1 ring-emerald-100'
+                          : 'border-slate-200 bg-slate-50/80 hover:border-emerald-200 hover:bg-white'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleSessionPanel(s)}
+                          aria-expanded={isExpanded}
+                          className="flex min-w-0 flex-1 items-start gap-3 text-left"
+                        >
+                          <span className={`mt-0.5 inline-flex shrink-0 items-center justify-center rounded-xl px-2.5 py-1 text-xs font-extrabold ${
+                            isExpanded
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-emerald-100 text-emerald-800'
+                          }`}>
+                            Buổi {sessionNum ?? '?'}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              <h3 className="truncate font-bold text-slate-800">{s.title}</h3>
+                              {isExpanded ? (
+                                <ChevronUp className="h-4 w-4 shrink-0 text-emerald-700" />
+                              ) : (
+                                <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
+                              )}
+                            </div>
+                            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                              <span>📅 {s.session_date}</span>
+                              <span>·</span>
+                              <span className="font-medium text-sky-700">{sessionLessons.length} tài liệu</span>
+                              {hasHomework && (
+                                <>
+                                  <span>·</span>
+                                  <span className="font-medium text-amber-700">Có BTVN</span>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        </button>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <Link
+                            href={`/gs/lop/${classId}/buoi-hoc/${s.id}`}
+                            className="px-3 py-1.5 border border-slate-300 text-slate-700 text-xs font-semibold rounded-lg hover:bg-slate-50 transition"
+                          >
+                            Trang chi tiết
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenAttendance(s.id)}
+                            className="px-3.5 py-1.5 bg-green-600 text-white text-xs font-semibold rounded-lg hover:bg-green-700 transition"
+                          >
+                            {activeSessionId === s.id ? 'Đang điểm danh' : 'Điểm danh'}
+                          </button>
+                        </div>
+                      </div>
+
+                      {isExpanded && (
+                        <div className="border-t border-emerald-100 bg-emerald-50/25 p-4 space-y-4">
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/80 px-3.5 py-2.5">
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold uppercase tracking-wider text-emerald-700">
+                                Đang ở Buổi {sessionNum ?? '?'} / {sessions.length}
+                              </p>
+                              <p className="truncate text-sm font-bold text-slate-900">
+                                {s.title} <span className="font-normal text-slate-500">({s.session_date})</span>
+                              </p>
+                            </div>
+                            <div className="flex gap-1.5 rounded-full border border-emerald-200 bg-white p-1">
+                              <button
+                                type="button"
+                                onClick={() => setExpandedSessionTab('materials')}
+                                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold transition ${
+                                  expandedSessionTab === 'materials'
+                                    ? 'bg-sky-600 text-white shadow-xs'
+                                    : 'text-slate-600 hover:bg-slate-100'
+                                }`}
+                              >
+                                <FileText className="h-3.5 w-3.5" />
+                                Tài liệu ({sessionLessons.length})
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setExpandedSessionTab('homework')}
+                                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold transition ${
+                                  expandedSessionTab === 'homework'
+                                    ? 'bg-emerald-600 text-white shadow-xs'
+                                    : 'text-slate-600 hover:bg-slate-100'
+                                }`}
+                              >
+                                <ClipboardList className="h-3.5 w-3.5" />
+                                BTVN
+                              </button>
+                            </div>
+                          </div>
+
+                          {expandedSessionTab === 'materials' ? (
+                            <div className="space-y-4">
+                              {sessionLessons.length === 0 ? (
+                                <p className="rounded-xl border border-dashed border-sky-200 bg-white p-3.5 text-sm text-slate-500">
+                                  Chưa có tài liệu nào gắn với Buổi {sessionNum ?? '?'}. Thêm link Google Drive bên dưới.
+                                </p>
+                              ) : (
+                                <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
+                                  {sessionLessons.map((lesson) => (
+                                    <li key={lesson.id} className="flex flex-wrap items-center justify-between gap-2 p-3">
+                                      <div className="min-w-0 flex-1">
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                          <p className="font-semibold text-sm text-slate-800 break-words">{lesson.title}</p>
+                                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                            lesson.material_type === 'homework'
+                                              ? 'bg-amber-100 text-amber-800'
+                                              : 'bg-sky-100 text-sky-800'
+                                          }`}>
+                                            {lesson.material_type === 'homework' ? 'Tài liệu BTVN' : 'Tài liệu buổi học'}
+                                          </span>
+                                        </div>
+                                        <p className="mt-0.5 text-xs text-slate-500">
+                                          {lesson.drive_url
+                                            ? 'Google Drive'
+                                            : `${lesson.file_name || 'Tài liệu đã tải lên'}${lesson.file_size ? ` · ${(lesson.file_size / (1024 * 1024)).toFixed(1)} MB` : ''}`}
+                                        </p>
+                                      </div>
+                                      <div className="flex items-center gap-1.5">
+                                        <button
+                                          type="button"
+                                          onClick={() => handleDownloadLesson(lesson)}
+                                          disabled={downloadingLessonId === lesson.id}
+                                          className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                                        >
+                                          {downloadingLessonId === lesson.id
+                                            ? 'Đang tải...'
+                                            : lesson.drive_url ? 'Mở Drive' : 'Tải xuống'}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleDeleteLesson(lesson)}
+                                          disabled={deletingLessonId === lesson.id}
+                                          aria-label="Xóa tài liệu"
+                                          className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
+                                        >
+                                          <Trash2 className="h-3.5 w-3.5" />
+                                          {deletingLessonId === lesson.id ? '...' : 'Xóa'}
+                                        </button>
+                                      </div>
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+
+                              <form onSubmit={(e) => handleAddSessionMaterial(e, s.id)} className="space-y-2.5 rounded-xl border border-sky-200/80 bg-white p-3.5">
+                                <p className="text-xs font-bold text-sky-800">
+                                  + Thêm tài liệu vào Buổi {sessionNum ?? '?'} ({s.title})
+                                </p>
+                                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                                  <input
+                                    type="text"
+                                    value={sessionMaterialTitle}
+                                    onChange={(e) => setSessionMaterialTitle(e.target.value)}
+                                    placeholder="Tên tài liệu (VD: Slide bài giảng)"
+                                    className="sm:col-span-2 rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-sky-500"
+                                  />
+                                  <select
+                                    value={sessionMaterialType}
+                                    onChange={(e) => setSessionMaterialType(e.target.value as 'document' | 'homework')}
+                                    aria-label="Loại tài liệu"
+                                    className="rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-sky-500"
+                                  >
+                                    <option value="document">Tài liệu buổi học</option>
+                                    <option value="homework">Tài liệu BTVN</option>
+                                  </select>
+                                </div>
+                                <div className="flex flex-col gap-2 sm:flex-row">
+                                  <input
+                                    type="url"
+                                    required
+                                    value={sessionMaterialDriveUrl}
+                                    onChange={(e) => setSessionMaterialDriveUrl(e.target.value)}
+                                    placeholder="https://drive.google.com/... hoặc https://docs.google.com/..."
+                                    className="flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-sky-500"
+                                  />
+                                  <button
+                                    type="submit"
+                                    disabled={savingSessionMaterial || !sessionMaterialDriveUrl.trim()}
+                                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-sky-700 disabled:opacity-50"
+                                  >
+                                    <Plus className="h-3.5 w-3.5" />
+                                    {savingSessionMaterial ? 'Đang thêm...' : `Thêm vào Buổi ${sessionNum ?? '?'}`}
+                                  </button>
+                                </div>
+                              </form>
+                            </div>
+                          ) : (
+                            <form onSubmit={(e) => handleSaveSessionHomework(e, s.id)} className="space-y-3 rounded-xl border border-emerald-200/80 bg-white p-4">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <p className="text-xs font-bold text-emerald-800">
+                                  Bài tập về nhà · Buổi {sessionNum ?? '?'} ({s.title})
+                                </p>
+                                <Link
+                                  href={`/gs/lop/${classId}/buoi-hoc/${s.id}/cham-bai`}
+                                  className="text-xs font-bold text-emerald-700 underline hover:text-emerald-900"
+                                >
+                                  Xem bài nộp &amp; chấm bài →
+                                </Link>
+                              </div>
+                              <input
+                                type="text"
+                                value={sessionHwTitle}
+                                onChange={(e) => setSessionHwTitle(e.target.value)}
+                                placeholder={`Tiêu đề BTVN (VD: Bài tập Buổi ${sessionNum ?? 1})`}
+                                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-emerald-500"
+                              />
+                              <textarea
+                                rows={3}
+                                value={sessionHwDescription}
+                                onChange={(e) => setSessionHwDescription(e.target.value)}
+                                placeholder="Nội dung bài tập, trang sách hoặc yêu cầu nộp ảnh..."
+                                className="w-full rounded-lg border border-slate-200 p-3 text-sm outline-none focus:border-emerald-500"
+                              />
+                              <div className="space-y-2">
+                                <label
+                                  htmlFor={`session-hw-files-${s.id}`}
+                                  className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-emerald-300 bg-emerald-50/30 px-3 py-2.5 text-xs font-bold text-emerald-700 transition hover:bg-emerald-50"
+                                >
+                                  <Upload className="h-3.5 w-3.5" />
+                                  Chọn file bài tập đính kèm (PDF, Word, ảnh… tối đa 25 MB)
+                                  <input
+                                    ref={sessionHwFileInputRef}
+                                    id={`session-hw-files-${s.id}`}
+                                    type="file"
+                                    multiple
+                                    accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.png,.jpg,.jpeg,.webp,.txt,.zip"
+                                    onChange={handleSelectSessionHwFiles}
+                                    className="sr-only"
+                                  />
+                                </label>
+                                {sessionHwFiles.length > 0 && (
+                                  <ul className="space-y-1">
+                                    {sessionHwFiles.map((file, idx) => (
+                                      <li key={`${file.name}-${file.size}-${idx}`} className="flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-2.5 py-1.5 text-xs">
+                                        <span className="truncate font-semibold text-emerald-900">
+                                          {file.name} <span className="font-normal text-emerald-700">({formatFileSize(file.size)})</span>
+                                        </span>
+                                        <button
+                                          type="button"
+                                          onClick={() => setSessionHwFiles((current) => current.filter((_, i) => i !== idx))}
+                                          aria-label={`Bỏ chọn ${file.name}`}
+                                          className="rounded-full p-0.5 text-emerald-700 hover:bg-emerald-100"
+                                        >
+                                          <X className="h-3.5 w-3.5" />
+                                        </button>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                )}
+                                {(() => {
+                                  const hwFiles = sessionLessons.filter((item) => item.material_type === 'homework')
+                                  if (hwFiles.length === 0) return null
+                                  return (
+                                    <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5">
+                                      {hwFiles.map((hw) => (
+                                        <li key={hw.id} className="flex items-center justify-between gap-2 py-2 text-xs">
+                                          <span className="min-w-0 truncate font-medium text-slate-700">
+                                            📎 {hw.title}
+                                            {hw.file_size ? ` (${formatFileSize(hw.file_size)})` : ''}
+                                          </span>
+                                          <div className="flex shrink-0 items-center gap-1.5">
+                                            <button
+                                              type="button"
+                                              onClick={() => handleDownloadLesson(hw)}
+                                              disabled={downloadingLessonId === hw.id}
+                                              className="rounded border border-slate-200 bg-white px-2 py-0.5 font-semibold text-slate-700 hover:bg-slate-50"
+                                            >
+                                              {hw.drive_url ? 'Mở' : 'Tải'}
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => handleDeleteLesson(hw)}
+                                              disabled={deletingLessonId === hw.id}
+                                              className="rounded border border-red-200 bg-white px-2 py-0.5 font-semibold text-red-600 hover:bg-red-50"
+                                            >
+                                              Xóa
+                                            </button>
+                                          </div>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  )
+                                })()}
+                              </div>
+                              <div className="flex flex-wrap items-end justify-between gap-3">
+                                <label className="space-y-1 text-xs font-semibold text-slate-600">
+                                  Hạn nộp
+                                  <input
+                                    type="datetime-local"
+                                    value={sessionHwDeadline}
+                                    onChange={(e) => setSessionHwDeadline(e.target.value)}
+                                    className="block rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-emerald-500"
+                                  />
+                                </label>
+                                <button
+                                  type="submit"
+                                  disabled={savingSessionHw}
+                                  className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                                >
+                                  {savingSessionHw
+                                    ? 'Đang lưu...'
+                                    : sessionHwFiles.length > 0
+                                      ? `Lưu BTVN & tải ${sessionHwFiles.length} file`
+                                      : `Lưu BTVN Buổi ${sessionNum ?? '?'}`}
+                                </button>
+                              </div>
+                            </form>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
           </div>
           <div id="lesson-materials" className="space-y-4 rounded-3xl border border-emerald-100 bg-white/80 p-5 shadow-sm backdrop-blur-md">
             <div className="flex items-center justify-between gap-4">
@@ -762,6 +1353,32 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
               </p>
             </div>
             <form onSubmit={handleSaveLessonLink} className="space-y-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <select
+                  value={lessonSessionId}
+                  onChange={(e) => setLessonSessionId(e.target.value)}
+                  aria-label="Chọn buổi học gắn tài liệu"
+                  className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm"
+                >
+                  <option value="">Tài liệu dùng chung của lớp</option>
+                  {sessions.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      Buổi {sessionNumberMap.get(s.id) ?? '?'} · {s.title} ({s.session_date})
+                    </option>
+                  ))}
+                </select>
+                {lessonSessionId && (
+                  <select
+                    value={lessonMaterialType}
+                    onChange={(e) => setLessonMaterialType(e.target.value as 'document' | 'homework')}
+                    aria-label="Loại tài liệu buổi học"
+                    className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm"
+                  >
+                    <option value="document">Tài liệu buổi học</option>
+                    <option value="homework">Tài liệu BTVN</option>
+                  </select>
+                )}
+              </div>
               <input
                 type="text"
                 value={lessonTitle}
@@ -798,7 +1415,8 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
                       <p className="font-medium text-slate-800 break-words">{lesson.title}</p>
                       {lesson.session_id && (
                         <p className="text-xs font-medium text-violet-700">
-                          Buổi học: {sessions.find((session) => session.id === lesson.session_id)?.title || 'Buổi học trong giáo trình'}
+                          {sessionNumberMap.get(lesson.session_id) ? `Buổi ${sessionNumberMap.get(lesson.session_id)} · ` : 'Buổi học: '}
+                          {sessions.find((session) => session.id === lesson.session_id)?.title || 'Buổi học trong giáo trình'}
                           {lesson.material_type === 'homework' ? ' · Bài tập về nhà' : ' · Tài liệu'}
                         </p>
                       )}
@@ -914,48 +1532,25 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
               </button>
             </form>
           </div>
-
-          <div id="sessions" className="space-y-4 rounded-3xl border border-emerald-100 bg-white/80 p-5 shadow-sm backdrop-blur-md">
-            <h2 className="font-bold text-slate-800 text-lg">Lịch sử các buổi học ({sessions.length})</h2>
-            {sessions.length === 0 ? (
-              <p className="text-sm text-slate-500 py-4 text-center">Chưa có buổi học nào được tạo.</p>
-            ) : (
-              <div className="space-y-3">
-                {sessions.map((s) => (
-                  <div
-                    key={s.id}
-                    className="p-4 border rounded-lg flex justify-between items-center bg-slate-50 hover:bg-white transition"
-                  >
-                    <div>
-                      <h3 className="font-bold text-slate-800">{s.title}</h3>
-                      <p className="text-xs text-slate-500">📅 Ngày dạy: {s.session_date}</p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Link
-                        href={`/gs/lop/${classId}/buoi-hoc/${s.id}`}
-                        className="px-3 py-1.5 border border-slate-300 text-slate-700 text-xs font-semibold rounded-lg hover:bg-white transition"
-                      >
-                        Mở buổi học
-                      </Link>
-                      <button
-                        onClick={() => handleOpenAttendance(s.id)}
-                        className="px-4 py-1.5 bg-green-600 text-white text-xs font-semibold rounded-lg hover:bg-green-700 transition"
-                      >
-                        {activeSessionId === s.id ? 'Đang mở' : 'Điểm danh'}
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
         </div>}
 
         <div className={activeView === 'students' ? 'xl:col-span-3' : 'space-y-6'}>
           {activeSessionId ? (
             <div id="attendance" className="space-y-4 rounded-3xl border border-emerald-200 bg-white/85 p-5 shadow-sm backdrop-blur-md">
-              <div className="flex justify-between items-center">
-                <h2 className="font-bold text-slate-800 text-lg">Điểm danh buổi học</h2>
+              <div className="flex justify-between items-start gap-2">
+                <div>
+                  <h2 className="font-bold text-slate-800 text-lg">Điểm danh buổi học</h2>
+                  {(() => {
+                    const activeSession = sessions.find((s) => s.id === activeSessionId)
+                    const activeNum = sessionNumberMap.get(activeSessionId)
+                    if (!activeSession) return null
+                    return (
+                      <p className="mt-1 text-xs font-semibold text-emerald-700">
+                        Đang điểm danh: {activeNum ? `Buổi ${activeNum}/${sessions.length} · ` : ''}{activeSession.title} ({activeSession.session_date})
+                      </p>
+                    )
+                  })()}
+                </div>
                 <button
                   onClick={() => setActiveSessionId(null)}
                   className="text-xs text-slate-400 hover:text-slate-600"
