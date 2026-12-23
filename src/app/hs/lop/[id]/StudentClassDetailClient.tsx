@@ -257,9 +257,15 @@ export default function StudentClassDetailClient({ classId }: { classId: string 
           <Link href="/hs/trang-chu#classes" className="student-back-classes"><ArrowLeft size={14} /> Danh sách lớp</Link>
         </div>
         <div className="student-class-toolbar">
-          {classData.delivery_mode === 'online' && classData.meet_link ? (
-            <a href={classData.meet_link} target="_blank" rel="noreferrer" className="student-meet-primary"><Video size={14} /> Tham gia Google Meet <ArrowUpRight size={13} /></a>
-          ) : <span className="student-offline-note"><CalendarDays size={14} /> {classData.location || 'Lớp học trực tiếp'}</span>}
+          {classData.delivery_mode === 'online' ? (
+            classData.meet_link ? (
+              <a href={classData.meet_link} target="_blank" rel="noreferrer" className="student-meet-primary"><Video size={14} /> Tham gia Google Meet <ArrowUpRight size={13} /></a>
+            ) : (
+              <span className="student-offline-note"><Video size={14} /> Chưa cập nhật link Google Meet</span>
+            )
+          ) : (
+            <span className="student-offline-note"><CalendarDays size={14} /> {classData.location || 'Lớp học trực tiếp'}</span>
+          )}
           <nav className="student-class-tabs" aria-label="Thông tin lớp học">
             <a href="#sessions" className="active"><BookOpen size={13} /> Bài học</a>
             <Link href={`/hs/lop/${classId}/hoc-phi`}><CreditCard size={13} /> Học phí</Link>

@@ -11,6 +11,7 @@ interface PublishedExam {
   duration_minutes: number
   opens_at: string | null
   deadline_at: string | null
+  classes?: { name: string | null } | { name: string | null }[] | null
 }
 
 interface SubmissionSummary {
@@ -48,7 +49,7 @@ export default function StudentExamsPage() {
     ] = await Promise.all([
       supabase
         .from('exams')
-        .select('id, title, class_id, duration_minutes, opens_at, deadline_at')
+        .select('id, title, class_id, duration_minutes, opens_at, deadline_at, classes(name)')
         .eq('status', 'published')
         .order('opens_at', { ascending: false }),
       supabase
@@ -115,7 +116,12 @@ export default function StudentExamsPage() {
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <h2 className="text-lg font-bold text-slate-800">{exam.title}</h2>
-                    <p className="mt-1 text-xs text-slate-500">Mã lớp: {exam.class_id.slice(0, 8)} · {exam.duration_minutes} phút</p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      {(() => {
+                        const cls = Array.isArray(exam.classes) ? exam.classes[0] : exam.classes
+                        return cls?.name ? `Lớp: ${cls.name}` : `Mã lớp: ${exam.class_id.slice(0, 8)}`
+                      })()} · {exam.duration_minutes} phút
+                    </p>
                     <p className="mt-1 text-xs text-slate-500">Mở: {formatDate(exam.opens_at)} · Hạn nộp: {formatDate(exam.deadline_at)}</p>
                   </div>
                   {submission?.status === 'graded' && (
