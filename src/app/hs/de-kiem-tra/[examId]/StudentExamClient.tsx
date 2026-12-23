@@ -2,6 +2,16 @@
 
 import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  Clock3,
+  ExternalLink,
+  FileText,
+  Send,
+  XCircle,
+} from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 
 interface ExamQuestion {
@@ -204,13 +214,27 @@ export default function StudentExamPage({ examId, classId }: { examId: string; c
     return `Câu ${question.question_no - 12}`
   }
 
-  if (loading) return <p className="p-6 text-sm text-slate-500">Đang mở đề kiểm tra...</p>
+  if (loading) {
+    return (
+      <div className="mx-auto max-w-5xl px-2 py-6 sm:px-4">
+        <div className="rounded-3xl border border-emerald-200/80 bg-white/85 p-8 text-center text-sm font-medium text-slate-500 shadow-sm backdrop-blur-md">
+          Đang mở đề kiểm tra...
+        </div>
+      </div>
+    )
+  }
 
   if (!examData) {
     return (
-      <div className="mx-auto max-w-3xl space-y-4 p-6">
-        <p role="alert" className="rounded-lg bg-red-50 p-4 text-sm text-red-700">{errorMessage ?? 'Không thể tải đề kiểm tra.'}</p>
-        <Link href={classId ? `/hs/lop/${classId}` : '/hs/de-kiem-tra'} className="text-sm font-semibold text-blue-700 underline">
+      <div className="mx-auto max-w-3xl space-y-4 px-2 py-6 sm:px-4">
+        <p role="alert" className="rounded-3xl border border-rose-200 bg-rose-50/90 p-5 text-sm font-medium text-rose-700 shadow-sm backdrop-blur-sm">
+          {errorMessage ?? 'Không thể tải đề kiểm tra.'}
+        </p>
+        <Link
+          href={classId ? `/hs/lop/${classId}` : '/hs/de-kiem-tra'}
+          className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-white px-4 py-2 text-xs font-bold text-emerald-800 shadow-xs transition hover:bg-emerald-50"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
           {classId ? 'Quay lại lớp học' : 'Quay lại danh sách đề'}
         </Link>
       </div>
@@ -219,29 +243,92 @@ export default function StudentExamPage({ examId, classId }: { examId: string; c
 
   if (result) {
     return (
-      <main className="mx-auto max-w-4xl space-y-6 p-4 md:p-6">
-        <Link href={classId ? `/hs/lop/${classId}` : '/hs/de-kiem-tra'} className="text-sm font-semibold text-blue-700 underline">
-          {classId ? '← Quay lại lớp học' : '← Danh sách đề'}
-        </Link>
-        <header className="rounded-xl border bg-white p-5 shadow-sm">
-          <h1 className="text-2xl font-bold text-slate-800">{examData.exam.title}</h1>
-          <p className="mt-2 text-lg font-bold text-green-700">Điểm: {Number(result.score).toFixed(2)}/10</p>
-          <p className="text-xs text-slate-500">Đã nộp: {new Date(result.submitted_at).toLocaleString('vi-VN')}</p>
+      <main className="mx-auto max-w-5xl space-y-5 px-2 pb-12 pt-2 sm:px-4">
+        <header className="relative overflow-hidden rounded-3xl border border-emerald-200/80 bg-gradient-to-r from-emerald-50/85 via-white/95 to-teal-50/75 p-5 shadow-sm backdrop-blur-md">
+          <svg
+            viewBox="0 0 64 56"
+            fill="none"
+            aria-hidden="true"
+            className="pointer-events-none absolute right-3 top-1 h-12 w-14 select-none opacity-80"
+          >
+            <path d="M40 48C44 36 46 28 46 20" stroke="#86efac" strokeWidth="1.6" strokeLinecap="round" />
+            <ellipse cx="36" cy="36" rx="5" ry="2.2" transform="rotate(-28 36 36)" fill="#bbf7d0" />
+            <ellipse cx="52" cy="33" rx="4.5" ry="2" transform="rotate(24 52 33)" fill="#a7f3d0" />
+            <circle cx="46" cy="14" r="4.5" fill="#fbcfe8" />
+            <circle cx="40" cy="18" r="4.2" fill="#f9a8d4" />
+            <circle cx="52" cy="18" r="4.2" fill="#f9a8d4" />
+            <circle cx="42" cy="24" r="4.2" fill="#fbcfe8" />
+            <circle cx="50" cy="24" r="4.2" fill="#fbcfe8" />
+            <circle cx="46" cy="19" r="3" fill="#fde047" />
+          </svg>
+          <div className="relative z-10 flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0 flex-1">
+              <h1 className="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">
+                {examData.exam.title}
+              </h1>
+              <p className="mt-2 inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-100/90 px-4 py-1 text-base font-extrabold text-emerald-800">
+                <CheckCircle2 className="h-4 w-4 text-emerald-700" />
+                Điểm: {Number(result.score).toFixed(2)}/10
+              </p>
+              <p className="mt-2 text-xs font-medium text-slate-500">
+                Đã nộp: {new Date(result.submitted_at).toLocaleString('vi-VN')}
+              </p>
+            </div>
+            <Link
+              href={classId ? `/hs/lop/${classId}` : '/hs/de-kiem-tra'}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-200 bg-white px-4 py-2 text-xs font-bold text-emerald-800 shadow-xs transition hover:bg-emerald-50"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              {classId ? 'Quay lại lớp học' : 'Danh sách đề'}
+            </Link>
+          </div>
         </header>
-        {result.questions.map((question) => (
-          <article key={question.id} className="space-y-2 rounded-xl border bg-white p-4">
-            <h2 className="font-semibold text-slate-800">
-              {question.content.startsWith('PDF: ')
-                ? question.content.slice(5)
-                : `Câu ${question.question_no}. ${question.content}`}
-            </h2>
-            <p className={`text-sm ${question.is_correct ? 'text-green-700' : 'text-red-700'}`}>
-              Bạn trả lời: {question.student_answer || 'Chưa trả lời'} {question.is_correct ? '· Chính xác' : '· Chưa chính xác'}
-            </p>
-            <p className="text-sm text-slate-700">Đáp án: <strong>{question.correct_answer}</strong></p>
-            {question.explanation && <p className="whitespace-pre-wrap text-sm text-slate-600">Lời giải: {question.explanation}</p>}
-          </article>
-        ))}
+
+        <div className="space-y-4">
+          {result.questions.map((question) => (
+            <article
+              key={question.id}
+              className={`space-y-3 rounded-3xl border p-5 shadow-sm backdrop-blur-md ${
+                question.is_correct
+                  ? 'border-emerald-200/85 bg-gradient-to-br from-emerald-50/70 via-white/95 to-teal-50/55'
+                  : 'border-rose-200/85 bg-gradient-to-br from-rose-50/70 via-white/95 to-pink-50/55'
+              }`}
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2.5">
+                <h2 className="min-w-0 flex-1 text-base font-bold text-slate-900">
+                  {question.content.startsWith('PDF: ')
+                    ? question.content.slice(5)
+                    : `Câu ${question.question_no}. ${question.content}`}
+                </h2>
+                <span
+                  className={`inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1 text-xs font-bold ${
+                    question.is_correct
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-rose-100 text-rose-700'
+                  }`}
+                >
+                  {question.is_correct ? (
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                  ) : (
+                    <XCircle className="h-3.5 w-3.5" />
+                  )}
+                  {question.is_correct ? 'Chính xác' : 'Chưa chính xác'}
+                </span>
+              </div>
+              <p className={`text-sm font-medium ${question.is_correct ? 'text-emerald-800' : 'text-rose-700'}`}>
+                Bạn trả lời: {question.student_answer || 'Chưa trả lời'} {question.is_correct ? '· Chính xác' : '· Chưa chính xác'}
+              </p>
+              <p className="text-sm text-slate-700">
+                Đáp án: <strong className="font-extrabold text-slate-900">{question.correct_answer}</strong>
+              </p>
+              {question.explanation && (
+                <p className="whitespace-pre-wrap rounded-2xl border border-slate-200/70 bg-white/85 p-3 text-sm text-slate-600">
+                  Lời giải: {question.explanation}
+                </p>
+              )}
+            </article>
+          ))}
+        </div>
       </main>
     )
   }
@@ -257,51 +344,107 @@ export default function StudentExamPage({ examId, classId }: { examId: string; c
     : [{ title: 'Câu hỏi', questions: examData.questions, offset: 0 }]
 
   return (
-    <main className="mx-auto max-w-4xl space-y-5 p-4 md:p-6">
-      <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-white/95 p-4 shadow-sm backdrop-blur">
-        <div>
-          <h1 className="text-xl font-bold text-slate-800">{examData.exam.title}</h1>
-          <p className="text-xs text-slate-500">
+    <main className="mx-auto max-w-5xl space-y-5 px-2 pb-12 pt-2 sm:px-4">
+      <header className="sticky top-2 z-20 flex flex-wrap items-center justify-between gap-3 overflow-hidden rounded-3xl border border-emerald-200/85 bg-gradient-to-r from-emerald-50/90 via-white/95 to-teal-50/85 p-4 shadow-sm backdrop-blur-md sm:p-5">
+        <svg
+          viewBox="0 0 64 56"
+          fill="none"
+          aria-hidden="true"
+          className="pointer-events-none absolute right-2 top-0.5 h-11 w-12 select-none opacity-75"
+        >
+          <path d="M40 48C44 36 46 28 46 20" stroke="#86efac" strokeWidth="1.6" strokeLinecap="round" />
+          <ellipse cx="36" cy="36" rx="5" ry="2.2" transform="rotate(-28 36 36)" fill="#bbf7d0" />
+          <ellipse cx="52" cy="33" rx="4.5" ry="2" transform="rotate(24 52 33)" fill="#a7f3d0" />
+          <circle cx="46" cy="14" r="4.5" fill="#fbcfe8" />
+          <circle cx="40" cy="18" r="4.2" fill="#f9a8d4" />
+          <circle cx="52" cy="18" r="4.2" fill="#f9a8d4" />
+          <circle cx="42" cy="24" r="4.2" fill="#fbcfe8" />
+          <circle cx="50" cy="24" r="4.2" fill="#fbcfe8" />
+          <circle cx="46" cy="19" r="3" fill="#fde047" />
+        </svg>
+        <div className="relative z-10 min-w-0 flex-1">
+          <h1 className="text-lg font-extrabold tracking-tight text-slate-900 sm:text-xl">
+            {examData.exam.title}
+          </h1>
+          <p className="mt-0.5 text-xs font-medium text-slate-500">
             {examData.questions.length === 34 ? `${answeredCount}/34 ô đã làm` : `${answeredCount}/${examData.questions.length} câu đã làm`}
             {' · '}{examData.exam.duration_minutes} phút
           </p>
         </div>
-        <div aria-live="polite" className={`rounded-lg px-4 py-2 font-mono text-lg font-bold ${remainingSeconds <= 60 ? 'bg-red-100 text-red-800' : 'bg-blue-50 text-blue-800'}`}>
+        <div
+          aria-live="polite"
+          className={`relative z-10 inline-flex shrink-0 items-center gap-1.5 rounded-full border px-4 py-2 font-mono text-base font-extrabold shadow-xs sm:text-lg ${
+            remainingSeconds <= 60
+              ? 'border-rose-200 bg-rose-100 text-rose-800'
+              : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+          }`}
+        >
+          <Clock3 className="h-4 w-4 shrink-0" />
           {formatTime(remainingSeconds)}
         </div>
       </header>
 
-      {errorMessage && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{errorMessage}</p>}
-      {statusMessage && <p aria-live="polite" className="text-xs text-slate-500">{statusMessage}</p>}
+      {errorMessage && (
+        <p
+          role="alert"
+          className="rounded-2xl border border-rose-200 bg-rose-50/90 px-4 py-3 text-sm font-medium text-rose-700 shadow-xs backdrop-blur-sm"
+        >
+          {errorMessage}
+        </p>
+      )}
+      {statusMessage && (
+        <div>
+          <p
+            aria-live="polite"
+            className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200/80 bg-white/85 px-3.5 py-1 text-xs font-semibold text-emerald-800 shadow-xs backdrop-blur-sm"
+          >
+            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+            {statusMessage}
+          </p>
+        </div>
+      )}
 
       {pdfUrl && (
-        <details className="rounded-xl border bg-white p-3 shadow-sm">
-          <summary className="cursor-pointer font-semibold text-slate-800">Đề PDF gốc (mở để đối chiếu nếu cần)</summary>
-          <div className="mt-3 space-y-2">
-            <a href={pdfUrl} target="_blank" rel="noreferrer" className="text-sm font-semibold text-blue-700 underline">
+        <details className="rounded-3xl border border-sky-200/80 bg-gradient-to-r from-sky-50/75 via-white/95 to-blue-50/60 p-4 shadow-sm backdrop-blur-md">
+          <summary className="flex cursor-pointer list-none items-center gap-2.5 text-sm font-extrabold text-slate-800">
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-sky-100 text-sky-700">
+              <FileText className="h-4 w-4" />
+            </span>
+            <span>Đề PDF gốc (mở để đối chiếu nếu cần)</span>
+          </summary>
+          <div className="mt-3.5 space-y-3 border-t border-sky-100 pt-3.5">
+            <a
+              href={pdfUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-full border border-sky-200 bg-white px-4 py-1.5 text-xs font-bold text-sky-800 shadow-xs transition hover:bg-sky-50"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
               Mở PDF trong tab mới
             </a>
             <iframe
               title={`Đề thi PDF: ${examData.exam.title}`}
               src={pdfUrl}
-              className="h-[45vh] min-h-80 w-full rounded-md border"
+              className="h-[45vh] min-h-80 w-full rounded-2xl border border-sky-200/80 bg-white"
             />
-            <p className="text-xs text-slate-500">Nội dung từng câu và lựa chọn đã được tách riêng bên dưới.</p>
+            <p className="text-xs font-medium text-slate-500">Nội dung từng câu và lựa chọn đã được tách riêng bên dưới.</p>
           </div>
         </details>
       )}
 
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_290px]">
-        <aside className="order-first rounded-xl border bg-white p-4 shadow-sm lg:sticky lg:top-24 lg:order-last">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-semibold text-slate-800">Điều hướng câu</h2>
-            <span className="text-xs text-slate-500">{answeredCount}/{examData.questions.length} đã làm</span>
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_310px]">
+        <aside className="order-first rounded-3xl border border-teal-200/80 bg-gradient-to-br from-teal-50/70 via-white/95 to-emerald-50/55 p-5 shadow-sm backdrop-blur-md lg:sticky lg:top-28 lg:order-last">
+          <div className="flex items-center justify-between gap-2 border-b border-teal-100 pb-3">
+            <h2 className="text-sm font-extrabold text-slate-900">Điều hướng câu</h2>
+            <span className="rounded-full border border-emerald-200 bg-white/90 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
+              {answeredCount}/{examData.questions.length} đã làm
+            </span>
           </div>
-          <div className="mt-3 space-y-3">
+          <div className="mt-3.5 space-y-3.5">
             {questionGroups.map((group) => (
               <section key={group.title}>
-                <h3 className="mb-1.5 text-xs font-semibold text-slate-500">{group.title}</h3>
-                <div className="flex flex-wrap gap-2">
+                <h3 className="mb-2 text-xs font-bold text-slate-500">{group.title}</h3>
+                <div className="flex flex-wrap gap-1.5">
                   {group.questions.map((question, groupIndex) => {
                     const index = group.offset + groupIndex
                     const isAnswered = Boolean(answers[question.id]?.trim())
@@ -318,12 +461,12 @@ export default function StudentExamPage({ examId, classId }: { examId: string; c
                         aria-current={currentQuestionIndex === index ? 'step' : undefined}
                         aria-label={`${questionLabel(question)}${isAnswered ? ', đã làm' : ', chưa làm'}`}
                         title={`${questionLabel(question)} · ${isAnswered ? 'Đã làm' : 'Chưa làm'}`}
-                        className={`h-10 min-w-10 rounded-lg border px-2 text-sm font-semibold ${
+                        className={`h-9 min-w-9 rounded-xl border px-2 text-xs font-bold transition ${
                           currentQuestionIndex === index
-                            ? 'border-blue-700 bg-blue-700 text-white'
+                            ? 'border-emerald-600 bg-emerald-600 text-white shadow-xs'
                             : isAnswered
-                              ? 'border-green-300 bg-green-50 text-green-800'
-                              : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                              ? 'border-emerald-300 bg-emerald-100/80 text-emerald-900 hover:bg-emerald-100'
+                              : 'border-slate-200/90 bg-white/90 text-slate-600 hover:border-emerald-200 hover:bg-emerald-50/50'
                         }`}
                       >
                         {navigationLabel}
@@ -334,25 +477,46 @@ export default function StudentExamPage({ examId, classId }: { examId: string; c
               </section>
             ))}
           </div>
-          <div className="mt-3 flex flex-wrap gap-3 text-xs text-slate-500">
-            <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-green-200" />Đã làm</span>
-            <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm border border-slate-300" />Chưa làm</span>
+          <div className="mt-4 flex flex-wrap gap-3 border-t border-teal-100 pt-3 text-xs font-medium text-slate-500">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="inline-block h-2.5 w-2.5 rounded-full bg-emerald-300" />
+              Đã làm
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="inline-block h-2.5 w-2.5 rounded-full border border-slate-300 bg-white" />
+              Chưa làm
+            </span>
           </div>
-          <button type="button" onClick={handleSubmit} disabled={submitting} className="mt-4 w-full rounded-md bg-green-700 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">
+          <button
+            type="button"
+            onClick={handleSubmit}
+            disabled={submitting}
+            className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-full bg-emerald-700 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-800 disabled:opacity-50"
+          >
+            <Send className="h-4 w-4" />
             {submitting ? 'Đang nộp bài...' : 'Nộp bài'}
           </button>
-          <Link href={classId ? `/hs/lop/${classId}` : '/hs/de-kiem-tra'} className="mt-3 block text-center text-xs text-slate-500 underline">
+          <Link
+            href={classId ? `/hs/lop/${classId}` : '/hs/de-kiem-tra'}
+            className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-full border border-emerald-200/80 bg-white/90 px-4 py-2 text-xs font-bold text-slate-600 transition hover:bg-emerald-50 hover:text-emerald-800"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
             {classId ? 'Trở về lớp học' : 'Thoát về danh sách'}
           </Link>
         </aside>
 
         <section className="space-y-4">
           {activeQuestion && (
-            <article key={activeQuestion.id} className="min-h-64 space-y-5 rounded-xl border bg-white p-5 shadow-sm">
-              <div className="flex items-center justify-between gap-3 border-b pb-3">
-                <h2 className="font-semibold text-blue-800">{questionLabel(activeQuestion)}</h2>
-                <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${
-                  answers[activeQuestion.id]?.trim() ? 'bg-green-100 text-green-800' : 'bg-slate-100 text-slate-600'
+            <article
+              key={activeQuestion.id}
+              className="min-h-72 space-y-5 rounded-3xl border border-emerald-200/80 bg-gradient-to-br from-white/95 via-white/95 to-emerald-50/50 p-5 shadow-sm backdrop-blur-md sm:p-6"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-100 pb-3.5">
+                <h2 className="text-base font-extrabold text-emerald-900">{questionLabel(activeQuestion)}</h2>
+                <span className={`rounded-full px-3 py-1 text-xs font-bold ${
+                  answers[activeQuestion.id]?.trim()
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : 'bg-slate-100 text-slate-600'
                 }`}>
                   {answers[activeQuestion.id]?.trim() ? 'Đã trả lời' : 'Chưa trả lời'}
                 </span>
@@ -370,11 +534,11 @@ export default function StudentExamPage({ examId, classId }: { examId: string; c
                   onChange={(event) => updateAnswer(activeQuestion.id, event.target.value)}
                   disabled={submitting}
                   aria-label={`Câu trả lời ${questionLabel(activeQuestion)}`}
-                  className="w-full rounded-md border px-3 py-2.5 text-sm"
+                  className="w-full rounded-2xl border border-emerald-200 bg-white px-4 py-3 text-sm text-slate-800 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 disabled:opacity-60"
                   placeholder="Nhập câu trả lời"
                 />
               ) : (
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   {(activeQuestion.options ?? []).map((option, optionIndex) => {
                     const isPdfMultipleChoice = activeQuestion.content.startsWith('PDF: ')
                       && activeQuestion.question_type === 'multiple_choice'
@@ -382,16 +546,24 @@ export default function StudentExamPage({ examId, classId }: { examId: string; c
                     const optionLabel = isPdfMultipleChoice
                       ? `${answerValue}. ${option}`
                       : option
+                    const isSelected = answers[activeQuestion.id] === answerValue
                     return (
-                      <label key={`${activeQuestion.id}-${optionIndex}`} className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm hover:bg-slate-50">
+                      <label
+                        key={`${activeQuestion.id}-${optionIndex}`}
+                        className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-3.5 text-sm font-medium transition ${
+                          isSelected
+                            ? 'border-emerald-400 bg-emerald-50/85 text-emerald-950 shadow-xs ring-1 ring-emerald-200'
+                            : 'border-slate-200/90 bg-white/90 text-slate-700 hover:border-emerald-200 hover:bg-emerald-50/40'
+                        }`}
+                      >
                         <input
                           type="radio"
                           name={activeQuestion.id}
                           value={answerValue}
-                          checked={answers[activeQuestion.id] === answerValue}
+                          checked={isSelected}
                           onChange={() => updateAnswer(activeQuestion.id, answerValue)}
                           disabled={submitting}
-                          className="mt-0.5"
+                          className="mt-0.5 accent-emerald-600"
                         />
                         <span>{optionLabel}</span>
                       </label>
@@ -401,22 +573,24 @@ export default function StudentExamPage({ examId, classId }: { examId: string; c
               )}
             </article>
           )}
-          <div className="flex justify-between gap-3">
+          <div className="flex flex-wrap justify-between gap-3">
             <button
               type="button"
               onClick={() => setCurrentQuestionIndex((index) => Math.max(0, index - 1))}
               disabled={currentQuestionIndex === 0}
-              className="rounded-md border px-4 py-2 text-sm font-medium disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-white px-5 py-2.5 text-sm font-bold text-emerald-800 shadow-xs transition hover:bg-emerald-50 disabled:opacity-40"
             >
+              <ArrowLeft className="h-4 w-4" />
               Câu trước
             </button>
             <button
               type="button"
               onClick={() => setCurrentQuestionIndex((index) => Math.min(examData.questions.length - 1, index + 1))}
               disabled={currentQuestionIndex >= examData.questions.length - 1}
-              className="rounded-md bg-blue-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-40"
             >
               Câu tiếp theo
+              <ArrowRight className="h-4 w-4" />
             </button>
           </div>
         </section>
