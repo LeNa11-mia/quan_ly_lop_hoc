@@ -22,7 +22,6 @@ interface ClassForm {
   showOfflineMeet: boolean
   startDate: string
   startTime: string
-  totalSessions: string
   weekdays: number[]
   curriculumId: string
 }
@@ -55,22 +54,15 @@ function generateInviteCode(className: string) {
   return `${prefix}-${suffix}`
 }
 
-function buildSessionDates(startDate: string, weekdays: number[], totalSessions: number) {
-  const count = Math.floor(totalSessions)
-  if (!startDate || weekdays.length === 0 || !Number.isFinite(count) || count < 1) {
-    return []
-  }
-  const dates: string[] = []
+function buildFirstScheduledDate(startDate: string, weekdays: number[]) {
+  if (!startDate || weekdays.length === 0) return ''
   const date = new Date(`${startDate}T12:00:00`)
   const selectedDays = new Set(weekdays)
 
-  while (dates.length < count) {
-    if (selectedDays.has(date.getDay() === 0 ? 7 : date.getDay())) {
-      dates.push(getLocalDateString(date))
-    }
+  while (!selectedDays.has(date.getDay() === 0 ? 7 : date.getDay())) {
     date.setDate(date.getDate() + 1)
   }
-  return dates
+  return getLocalDateString(date)
 }
 
 function getErrorMessage(error: unknown) {
@@ -102,7 +94,6 @@ export default function CreateClassPage() {
     showOfflineMeet: false,
     startDate: '',
     startTime: '19:00',
-    totalSessions: '12',
     weekdays: [2, 4],
     curriculumId: '',
   })
@@ -139,17 +130,10 @@ export default function CreateClassPage() {
     }
   }, [supabase])
 
-  const parsedSessionCount = useMemo(() => {
-    const parsed = Number.parseInt(form.totalSessions, 10)
-    if (!Number.isFinite(parsed) || parsed < 1) return 0
-    return Math.min(parsed, 500)
-  }, [form.totalSessions])
-
-  const scheduleDates = useMemo(() => {
-    if (!form.startDate || form.weekdays.length === 0) return []
-    const count = form.curriculumId ? 1 : parsedSessionCount
-    return buildSessionDates(form.startDate, form.weekdays, count)
-  }, [form.startDate, form.weekdays, form.curriculumId, parsedSessionCount])
+  const firstCurriculumDate = useMemo(() => {
+    if (!form.curriculumId) return ''
+    return buildFirstScheduledDate(form.startDate, form.weekdays)
+  }, [form.startDate, form.weekdays, form.curriculumId])
 
   const gradeCurricula = useMemo(
     () => curricula.filter((curriculum) => curriculum.grade_level === null || curriculum.grade_level === Number(form.grade)),
@@ -160,15 +144,11 @@ export default function CreateClassPage() {
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (!form.weekdays.length) {
-      setError('Chọn ít nhất một ngày học trong tuần.')
+    if (form.curriculumId && !form.weekdays.length) {
+      setError('Chọn ít nhất một ngày học trong tuần để xếp lịch giáo trình.')
       return
     }
-    if (!form.curriculumId && parsedSessionCount < 1) {
-      setError('Số buổi học phải lớn hơn hoặc bằng 1.')
-      return
-    }
-    if (scheduleDates.length === 0) {
+    if (form.curriculumId && !firstCurriculumDate) {
       setError('Không có buổi học nào trong khoảng ngày đã chọn.')
       return
     }
@@ -212,17 +192,6 @@ export default function CreateClassPage() {
         })
         if (applyError) {
           throw new Error(`Lớp đã được tạo nhưng chưa áp dụng được giáo trình. ${applyError.message}`)
-        }
-      } else {
-        const sessions = scheduleDates.map((sessionDate, index) => ({
-          class_id: createdClass.id,
-          title: `Buổi ${index + 1}`,
-          session_date: sessionDate,
-          start_time: form.startTime,
-        }))
-        const { error: sessionsError } = await supabase.from('sessions').insert(sessions)
-        if (sessionsError) {
-          throw new Error(`Lớp đã được tạo nhưng chưa tạo được lịch buổi học. ${sessionsError.message}`)
         }
       }
 
@@ -275,7 +244,7 @@ export default function CreateClassPage() {
               Tạo lớp mới
             </h1>
             <p className="mt-0.5 text-xs font-medium text-slate-500 sm:text-sm">
-              Điền thông tin cơ bản và lịch học. Có thể chỉnh sửa sau.
+              Điền thông tin lớp. Buổi học có thể thêm sau hoặc tạo theo giáo trình mẫu.
             </p>
           </div>
         </div>
@@ -345,7 +314,7 @@ export default function CreateClassPage() {
                   ))}
                 </select>
                 {gradeCurricula.length === 0 && !loadingCurricula && (
-                  <p className="mt-1 text-[11px] font-medium text-amber-700">Chưa có giáo trình mẫu cho khối {form.grade}. Bạn vẫn có thể tạo lớp theo lịch tuần.</p>
+                  <p className="mt-1 text-[11px] font-medium text-amber-700">Chưa có giáo trình mẫu cho khối {form.grade}. Bạn vẫn có thể tạo lớp trống và thêm buổi học sau.</p>
                 )}
               </label>
             </div>
@@ -416,11 +385,12 @@ export default function CreateClassPage() {
             )}
           </section>
 
+          {form.curriculumId ? (
           <section className="space-y-3">
             <div>
-              <h2 className="text-sm font-extrabold text-slate-800">Lịch học hằng tuần</h2>
+              <h2 className="text-sm font-extrabold text-slate-800">Lịch học theo giáo trình</h2>
               <p className="mt-1 text-xs text-slate-500">
-                Chọn ngày học, giờ bắt đầu và số buổi muốn tạo. Nếu áp dụng giáo trình, số buổi sẽ lấy theo giáo trình.
+                Chọn ngày và giờ học; web sẽ tạo đúng số buổi có trong giáo trình mẫu.
               </p>
             </div>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -440,7 +410,7 @@ export default function CreateClassPage() {
                 </button>
               ))}
             </div>
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2">
               <label className="space-y-1.5 text-xs font-bold text-slate-600">
                 Giờ học
                 <input
@@ -461,23 +431,13 @@ export default function CreateClassPage() {
                   className="w-full rounded-full border border-emerald-200/90 bg-white px-4 py-2.5 text-sm font-normal text-slate-800 outline-none focus:border-emerald-500"
                 />
               </label>
-              <label className="space-y-1.5 text-xs font-bold text-slate-600">
-                Số buổi học
-                <input
-                  type="number"
-                  required={!form.curriculumId}
-                  disabled={Boolean(form.curriculumId)}
-                  min="1"
-                  max="500"
-                  step="1"
-                  value={form.totalSessions}
-                  onChange={(event) => setForm((current) => ({ ...current, totalSessions: event.target.value }))}
-                  placeholder="Ví dụ: 30"
-                  className="w-full rounded-full border border-emerald-200/90 bg-white px-4 py-2.5 text-sm font-normal text-slate-800 outline-none focus:border-emerald-500 disabled:bg-slate-50 disabled:text-slate-400"
-                />
-              </label>
             </div>
           </section>
+          ) : (
+            <section className="rounded-2xl border border-sky-200/80 bg-sky-50/70 p-4 text-xs font-medium text-sky-900">
+              Tạo lớp sẽ chưa tạo buổi học nào. Gia sư có thể thêm từng buổi trong trang chi tiết lớp khi cần.
+            </section>
+          )}
 
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1.5 text-xs font-bold text-slate-600">
@@ -507,10 +467,10 @@ export default function CreateClassPage() {
             </Link>
             <button
               type="submit"
-              disabled={loading || Boolean(createdClassId) || !form.startDate || !form.weekdays.length || (!form.curriculumId && parsedSessionCount < 1)}
+              disabled={loading || Boolean(createdClassId) || !form.startDate || (Boolean(form.curriculumId) && !form.weekdays.length)}
               className="flex-1 rounded-full bg-emerald-600 px-6 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-50"
             >
-              {loading ? 'Đang tạo lớp và lịch...' : 'Tạo lớp'}
+              {loading ? 'Đang tạo lớp...' : 'Tạo lớp'}
             </button>
           </div>
         </form>
@@ -524,15 +484,9 @@ export default function CreateClassPage() {
                 <dd className="font-semibold text-slate-400">Tự tạo sau khi lưu</dd>
               </div>
               <div className="flex justify-between gap-3 py-2.5">
-                <dt className="text-slate-500">Buổi học dự kiến</dt>
-                <dd className="font-bold text-slate-800">
-                  {selectedCurriculum ? `Theo giáo trình · ${selectedCurriculum.title}` : `${scheduleDates.length} buổi`}
-                </dd>
-              </div>
-              <div className="flex justify-between gap-3 py-2.5">
                 <dt className="text-slate-500">Danh sách buổi</dt>
                 <dd className="font-bold text-slate-800">
-                  {selectedCurriculum ? 'Có bài giảng mẫu' : 'Tạo theo lịch tuần'}
+                  {selectedCurriculum ? `Theo giáo trình · ${selectedCurriculum.title}` : 'Gia sư tự thêm từng buổi'}
                 </dd>
               </div>
               <div className="flex justify-between gap-3 py-2.5">
@@ -549,16 +503,10 @@ export default function CreateClassPage() {
             <Info className="h-4 w-4 shrink-0 text-sky-600" />
             <p>Học sinh dùng mã mời để gửi yêu cầu vào lớp. Mã mời có thể sao chép trong trang chi tiết lớp.</p>
           </div>
-          {scheduleDates.length > 0 && (
+          {firstCurriculumDate && (
             <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-200/80 bg-emerald-50/75 px-4 py-3 text-xs font-medium text-emerald-900">
               <CalendarDays className="h-4 w-4 shrink-0 text-emerald-600" />
-              {selectedCurriculum ? (
-                <>
-                  <BookOpen className="h-4 w-4 shrink-0 text-emerald-600" /> Lịch giáo trình bắt đầu {scheduleDates[0]}
-                </>
-              ) : (
-                `Dự kiến ${scheduleDates.length} buổi, từ ${scheduleDates[0]} đến ${scheduleDates[scheduleDates.length - 1]}`
-              )}
+              <BookOpen className="h-4 w-4 shrink-0 text-emerald-600" /> Lịch giáo trình bắt đầu {firstCurriculumDate}
             </div>
           )}
         </aside>

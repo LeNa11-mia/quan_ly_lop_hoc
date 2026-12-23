@@ -279,9 +279,9 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
       setCurricula(gradeCurricula)
       setAppliedCurriculumIds(appliedIds)
       setSelectedCurriculumId((current) => (
-        current && gradeCurricula.some((curriculum) => curriculum.id === current && !appliedIds.includes(current))
+        current && gradeCurricula.some((curriculum) => curriculum.id === current)
           ? current
-          : gradeCurricula.find((curriculum) => !appliedIds.includes(curriculum.id))?.id ?? ''
+          : gradeCurricula[0]?.id ?? ''
       ))
     } catch (err) {
       const message =
@@ -510,10 +510,9 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
       setMsg('Không tìm thấy giáo trình đã chọn.')
       return
     }
-    const willReplaceOldSessions = appliedCurriculumIds.length === 0 && sessions.length > 0
-    const confirmMessage = willReplaceOldSessions
-      ? `Áp dụng "${curriculum.title}"? ${sessions.length} buổi học cũ của lớp sẽ bị xóa và thay thế bằng các buổi học cùng tài liệu mẫu của giáo trình này. Mỗi giáo trình chỉ áp dụng một lần cho mỗi lớp.`
-      : `Áp dụng "${curriculum.title}"? Các buổi học và tài liệu mẫu sẽ được thêm vào lớp. Mỗi giáo trình chỉ áp dụng một lần cho mỗi lớp.`
+    const confirmMessage = sessions.length > 0
+      ? `Áp dụng "${curriculum.title}" sẽ xóa toàn bộ ${sessions.length} buổi hiện tại cùng điểm danh, bài nộp và tài liệu gắn với các buổi đó, sau đó thay bằng danh sách buổi của giáo trình. Bạn có muốn tiếp tục không?`
+      : `Áp dụng "${curriculum.title}" để tạo danh sách buổi học theo giáo trình này?`
     if (!window.confirm(confirmMessage)) {
       return
     }
@@ -531,11 +530,7 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
       setExpandedSessionId(null)
       setActiveSessionId(null)
       await fetchClassInfo()
-      setMsg(
-        willReplaceOldSessions
-          ? `Đã thay thế các buổi học cũ bằng ${data} buổi học từ giáo trình "${curriculum.title}" và đồng bộ tài liệu mẫu.`
-          : `Đã tạo ${data} buổi học từ giáo trình "${curriculum.title}" và đồng bộ tài liệu mẫu.`,
-      )
+      setMsg(`Đã thay danh sách buổi bằng ${data} buổi từ giáo trình "${curriculum.title}" và đồng bộ tài liệu mẫu.`)
     } catch (err) {
       const message =
         err instanceof Error
@@ -1454,13 +1449,11 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
             <div>
               <h2 className="font-bold text-slate-800 text-lg">Áp dụng giáo trình mẫu</h2>
               <p className="text-sm text-slate-500">
-                Tạo các buổi học theo thứ tự, cách nhau một tuần và sao chép link tài liệu vào lớp.
+                Thay danh sách buổi của lớp bằng các bài trong giáo trình và liên kết tài liệu mẫu tương ứng.
               </p>
             </div>
             {curricula.length === 0 ? (
               <p className="text-sm text-slate-500">Chưa có giáo trình mẫu. Hãy tạo giáo trình trước.</p>
-            ) : curricula.every((curriculum) => appliedCurriculumIds.includes(curriculum.id)) ? (
-              <p className="text-sm text-slate-500">Tất cả giáo trình hiện có đã được áp dụng cho lớp này.</p>
             ) : (
               <form onSubmit={handleApplyCurriculum} className="grid grid-cols-1 gap-3 md:grid-cols-3">
                 <select
@@ -1470,9 +1463,9 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
                   className="rounded-lg border px-3 py-2 text-sm"
                   aria-label="Chọn giáo trình mẫu"
                 >
-                  {curricula.filter((curriculum) => !appliedCurriculumIds.includes(curriculum.id)).map((curriculum) => (
+                  {curricula.map((curriculum) => (
                     <option key={curriculum.id} value={curriculum.id}>
-                      {curriculum.title}{curriculum.grade_level ? ` · Khối ${curriculum.grade_level}` : ''}
+                      {curriculum.title}{curriculum.grade_level ? ` · Khối ${curriculum.grade_level}` : ''}{appliedCurriculumIds.includes(curriculum.id) ? ' · Đã áp dụng (sẽ thay danh sách buổi)' : ''}
                     </option>
                   ))}
                 </select>
@@ -1497,7 +1490,7 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
             )}
             {appliedCurriculumIds.length > 0 && (
               <p className="text-xs text-slate-500">
-                Đã áp dụng: {curricula
+                Giáo trình đang áp dụng: {curricula
                   .filter((curriculum) => appliedCurriculumIds.includes(curriculum.id))
                   .map((curriculum) => curriculum.title)
                   .join(', ')}
@@ -1505,33 +1498,39 @@ export default function ClassDetailClient({ classId }: { classId: string }) {
             )}
           </div>
 
-          <div id="session-management" className="space-y-4 rounded-3xl border border-emerald-100 bg-white/80 p-5 shadow-sm backdrop-blur-md">
-            <h2 className="font-bold text-slate-800 text-lg">Tạo buổi học mới</h2>
-            <form onSubmit={handleCreateSession} className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <input
-                type="text"
-                required
-                placeholder="Tên/Nội dung (Ví dụ: Buổi 1 - Hàm số)"
-                value={newSessionTitle}
-                onChange={(e) => setNewSessionTitle(e.target.value)}
-                className="md:col-span-2 px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm"
-              />
-              <input
-                type="date"
-                required
-                value={newSessionDate}
-                onChange={(e) => setNewSessionDate(e.target.value)}
-                className="px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm"
-              />
-              <button
-                type="submit"
-                disabled={creatingSession}
-                className="md:col-span-3 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 transition disabled:opacity-50"
-              >
-                {creatingSession ? 'Đang lưu...' : '+ Thêm buổi học'}
-              </button>
-            </form>
-          </div>
+          {appliedCurriculumIds.length === 0 ? (
+            <div id="session-management" className="space-y-4 rounded-3xl border border-emerald-100 bg-white/80 p-5 shadow-sm backdrop-blur-md">
+              <h2 className="font-bold text-slate-800 text-lg">Tạo buổi học mới</h2>
+              <form onSubmit={handleCreateSession} className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <input
+                  type="text"
+                  required
+                  placeholder="Tên/Nội dung (Ví dụ: Buổi 1 - Hàm số)"
+                  value={newSessionTitle}
+                  onChange={(e) => setNewSessionTitle(e.target.value)}
+                  className="md:col-span-2 px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm"
+                />
+                <input
+                  type="date"
+                  required
+                  value={newSessionDate}
+                  onChange={(e) => setNewSessionDate(e.target.value)}
+                  className="px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm"
+                />
+                <button
+                  type="submit"
+                  disabled={creatingSession}
+                  className="md:col-span-3 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 transition disabled:opacity-50"
+                >
+                  {creatingSession ? 'Đang lưu...' : '+ Thêm buổi học'}
+                </button>
+              </form>
+            </div>
+          ) : (
+            <p id="session-management" className="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-800">
+              Lớp đang theo giáo trình mẫu; danh sách buổi chỉ gồm các buổi trong giáo trình. Muốn thay đổi, hãy áp dụng lại giáo trình.
+            </p>
+          )}
         </div>}
 
         <div className={activeView === 'students' ? 'xl:col-span-3' : 'space-y-6'}>
